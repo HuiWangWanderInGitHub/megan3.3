@@ -58,6 +58,7 @@ OBJS = constants_module.o \
        bio_types.o \
        area_mapper_grw.o \
        datetime_module.o \
+       mcip_input.o \
        prep_megan.o \
        megan_voc.o \
        ioapi_output.o \
@@ -105,7 +106,9 @@ $(EXE): $(OBJS)
 
 # Explicit dependency for the module introduced by IOAPI output.
 ioapi_output.o: | check-ioapi
-megan_driver.o: ioapi_output.o
+area_mapper_grw.o: constants_module.o misc_definitions_module.o bio_types.o
+prep_megan.o: area_mapper_grw.o mcip_input.o
+megan_driver.o: ioapi_output.o prep_megan.o megan_voc.o datetime_module.o mcip_input.o
 
 #============================================================
 # Utility targets

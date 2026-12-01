@@ -11,6 +11,7 @@ module prep_megan
 !,       only : grid_specs, grid_cnt, grid_ndx
   use constants_module, only : rad_per_deg, earth_radius_m
   use netcdf
+  use mcip_input, only: mcip_grid, read_mcip_grid
 
   implicit none
 
@@ -42,26 +43,36 @@ module prep_megan
 
 contains
 
-   subroutine prep(wrffile,nlai,lai_scale_factor,                    &
+   subroutine prep(grid_file,nlai,lai_scale_factor,                    &
                    ecotypes_file, canopy_file, growtype_file, laiv_file, GtEcoEF_file,       &
-                   soil_on, nitro_file, fert_file, climate_file, landtype_file,idxs)
+                   soil_on, nitro_file, fert_file, climate_file, landtype_file,idxs, &
+                   use_mcip,static_file,dynamic_file)
      implicit none
      integer, intent(in) :: nlai
      real,    intent(in) :: lai_scale_factor
      integer, intent(in) :: idxs(:)
-     character(200), intent(in) :: wrffile,ecotypes_file,canopy_file,growtype_file,&
+     character(*), intent(in) :: grid_file,static_file,dynamic_file
+     character(200), intent(in) :: ecotypes_file,canopy_file,growtype_file,&
                                    laiv_file,climate_file,fert_file,&
                                    landtype_file,nitro_file,GtEcoEF_file
-     logical, intent(in) :: soil_on
-   
-     ! get the wrf grid definition
-     call wrf_file(wrffile, ide, jde, cen_lon, cen_lat, stand_lon, truelat1, truelat2, dx)
-  
+     logical, intent(in) :: soil_on,use_mcip
+     integer :: window(4)
+
+     window = idxs
+     if (use_mcip) then
+        ! Project and interpolate just the requested MCIP window.
+        call init_mcip_projection(grid_file,window)
+        window(1:2) = 1
+     else
+        call wrf_file(grid_file,ide,jde,cen_lon,cen_lat,stand_lon,truelat1,truelat2,dx)
+     end if
+
      ! interpolation
      grid_ndx = 0
    
      !Static data:
-     call prep_static_data(idxs,ide,jde,canopy_file,growtype_file,ecotypes_file,GtEcoEF_file,climate_file,landtype_file, soil_on)
+     call prep_static_data(window,ide,jde,canopy_file,growtype_file,ecotypes_file,GtEcoEF_file, &
+                           climate_file,landtype_file,soil_on,static_file)
           ! `CTF` (*Canopy Type Fractions*):
           ! `EFs` (*Emission Factors*)     : (~19) VOC family, and Canopy Type (6)
           ! `LDF` (*Light Dependent EF*)   :  4 VOC families, and Canopy Type (6)
@@ -69,7 +80,7 @@ contains
           ! `landtype` (soil interface): land type classification
    
      !Time/date dependent data:
-     call prep_dynamic_data(idxs,ide,jde,laiv_file,nlai,lai_scale_factor,nitro_file,fert_file,soil_on) 
+     call prep_dynamic_data(window,ide,jde,laiv_file,nlai,lai_scale_factor,nitro_file,fert_file,soil_on,dynamic_file)
      !subroutine prep_dynamic_data(idxs,ide,jde,laiv_file,nlai,lai_scale_factor,nitro_file, fert_file,soil_on)
           ! `LAI`     monthly.         : Leaf Area Index
           ! `N_DEP:`  monthly. (soil interface) : Nitrogen deposition flux
@@ -84,14 +95,15 @@ contains
  !----------------------------------
  !  STATIC  DATA:
  !--------------------------------
-    subroutine prep_static_data(idxs,ide,jde,canopy_file,ctf_file, ecotype_file, GtEcoEF_file, climate_file,landtype_file, soil_on)
+    subroutine prep_static_data(idxs,ide,jde,canopy_file,ctf_file, ecotype_file, GtEcoEF_file, &
+                                climate_file,landtype_file, soil_on,outfile)
       !use area_mapper_grw, only: lon, lat
       implicit none
       integer,         intent(in) :: idxs(:)
       integer,         intent(in) :: ide,jde
       character(len=*),intent(in) :: canopy_file,ctf_file, ecotype_file, GtEcoEF_file  !input  files
       character(len=*),intent(in) :: climate_file, landtype_file  !input  files
-      character(len=19)           :: outfile='prep_mgn_static.nc' !output file
+      character(len=*), intent(in) :: outfile
       logical, intent(in) :: soil_on
  
 
@@ -269,7 +281,7 @@ contains
  !----------------------------------
  !  DYNAMIC DATA:
  !---------------------------------
-    subroutine prep_dynamic_data(idxs,ide,jde,laiv_file,nlai,lai_scale_factor,nitro_file, fert_file,soil_on)
+    subroutine prep_dynamic_data(idxs,ide,jde,laiv_file,nlai,lai_scale_factor,nitro_file, fert_file,soil_on,out_dyn_file)
       
       implicit none
       integer,         intent(in) :: idxs(:)
@@ -285,7 +297,7 @@ contains
       real, allocatable :: NFERT(:,:,:)
       logical, intent(in) :: soil_on
       
-      character(len=200) :: out_dyn_file='prep_mgn_dynamic.nc'
+      character(len=*), intent(in) :: out_dyn_file
       
       !local variable 
       character(len=2):: kk
@@ -340,7 +352,6 @@ contains
          deallocate( ndep)
          deallocate(nfert)
       end if
-      stop
      end subroutine prep_dynamic_data
    !===================================================
    !Other interpolation
@@ -573,6 +584,39 @@ contains
        deallocate(out_data)
    end subroutine interpolate_ecotype
 
+
+   subroutine init_mcip_projection(path,window)
+     use misc_definitions_module, only: PROJ_LC, PROJ_PS, PROJ_MERC
+     character(*), intent(in) :: path
+     integer, intent(in) :: window(4)
+     type(mcip_grid) :: grid
+     real, allocatable :: grid_lat(:,:),grid_lon(:,:)
+     call read_mcip_grid(path,window,grid,grid_lat,grid_lon)
+     ide = window(3)
+     jde = window(4)
+     dx = real(grid%cell(1))
+     if (abs(grid%cell(1)-grid%cell(2)) > 0.001d0 .or. dx <= 0.) error stop "PREP requires square projected cells"
+     stand_lon = real(grid%angles(3))
+     truelat1 = real(grid%angles(1))
+     truelat2 = real(grid%angles(2))
+     select case (grid%projection)
+     case (2) ! I/O API Lambert conformal
+        map_proj = PROJ_LC
+     case (6) ! Polar stereographic: P_BET is the true-scale latitude
+        map_proj = PROJ_PS
+        truelat1 = real(grid%angles(2))
+     case (7) ! Equatorial Mercator
+        map_proj = PROJ_MERC
+     case default
+        error stop "MCIP PREP supports GDTYP 2 (Lambert), 6 (polar stereographic) or 7 (equatorial Mercator)"
+     end select
+     ! The first selected cross point is an exact anchor, also on nested/cropped domains.
+     call proj_init(map_proj,grid_lon(1,1),grid_lat(1,1),truelat1,truelat2,stand_lon,dx,ide,jde,anchor=[1.,1.])
+     if (.not.all(abs(lat-grid_lat) < 0.001) .or. .not.all(abs(modulo(lon-grid_lon+180.,360.)-180.) < 0.001)) &
+        error stop "PREP projection disagrees with GRIDCRO2D cell centers"
+     lat = grid_lat
+     lon = grid_lon
+   end subroutine
 
   !---------------------------------------------------------------------
   !   read wrf file
@@ -913,7 +957,7 @@ contains
      integer :: id, ios, linenum, i, c, v
      integer :: unit
 
-     veg_names = (/ 'Crop', 'Herb', 'Shrub', 'Tree' /)
+     veg_names = [character(5) :: 'Crop', 'Herb', 'Shrub', 'Tree']
 
      id_to_veg = .false.
      ef_table = 0.0

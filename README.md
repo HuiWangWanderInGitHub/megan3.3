@@ -1,11 +1,11 @@
 # MEGAN v3.3 Fortran
 
-A Fortran implementation of **MEGAN v3.3** for calculating gridded biogenic VOC emissions driven by WRF meteorology.
+A Fortran implementation of **MEGAN v3.3** for calculating gridded biogenic VOC emissions driven by WRF or MCIP meteorology.
 
 ## Main Features
 
 - Hourly vegetation VOC emission calculations
-- WRF meteorological forcing
+- WRF and I/O API-format MCIP meteorological forcing
 - PREP-MEGAN preprocessing for vegetation, LAI, ecotype, and emission factors
 - Canopy light- and temperature-response calculations
 - Optional flower and litter emission adjustments
@@ -17,7 +17,7 @@ Supported chemical mechanisms:
 `CB05`, `CB6`, `CB6_ae7`, `RACM2`, `SAPRC07`, `SAPRC07T`, and `CRACMM`.
 
 > **Soil VOC and soil NOx emissions are under development.**  
-> Use `soil_on = .false.` for the current standard vegetation-VOC calculation. Setting `soil_on = .true.` activates the soil-data interface, but soil emissions are not yet added to the model output.
+> Use `run_bdsnp = .false.` for the current standard vegetation-VOC calculation. Setting `run_bdsnp = .true.` activates the soil-data interface, but soil emissions are not yet added to the model output.
 
 ## Workflow
 
@@ -29,7 +29,7 @@ User vegetation / LAI data
           +--> prep_mgn_static.nc
           +--> prep_mgn_dynamic.nc
           |
-WRF meteorology
+WRF or MCIP meteorology
           |
       MEGAN VOC
           |
@@ -38,17 +38,29 @@ Chemical mechanism mapping
     NetCDF / IOAPI
 ```
 
-If the PREP-MEGAN files are missing, or `prep_megan_flag = .true.`, the preprocessing step is run first. The program then stops. Run the executable again to start the emission calculation.
+If either PREP file is missing, or `prep_megan_flag = .true.`, the first run creates the static and dynamic files and exits. To calculate emissions, run the same namelist again with `prep_megan_flag = .false.`.
+
+## Build and run
+
+Build from source to enable MCIP input. The executable bundled in `exe/` predates this feature. The Makefile defaults to Intel `ifx` and requires compatible NetCDF-C, NetCDF-Fortran, HDF5, and CMAQ I/O API libraries. Check `NETCDF` and `IOAPI_DIR` in `src/Makefile` against your environment. Edit the namelist for your inputs, then build and run from the repository root.
+
+```sh
+make -C src
+cd work
+../exe/megan_v3.3.exe < namelist_megan
+```
+
+Input and output paths are relative to the run directory unless specified as absolute paths. [Example namelist](work/namelist_megan)
 
 ## Namelist
 
-The model reads three namelist groups:
+The first two groups are `&megan_nl` and `&prep_megan_nl`. The input grid determines how to specify the window.
 
-```fortran
-&megan_nl
-&prep_megan_nl
-&windowdefs
-```
+| Run | Meteorology | Window selection |
+|---|---|---|
+| WRF (default) | `met_files` points to WRF output. PREP uses `wrf_static_file`. | Supply `&windowdefs` with indices on the WRF grid, as in existing WRF namelists. |
+| MCIP full domain | Set `met_format='MCIP'` and supply GRIDCRO2D, METCRO2D, and METCRO3D. | Omit the entire `&windowdefs` group. MEGAN starts at `(1,1)` and reads `COL` and `ROW` from GRIDCRO2D. |
+| MCIP subdomain | Use the same three MCIP inputs. | Append `&windowdefs` with all four values relative to GRIDCRO2D. |
 
 ### `&megan_nl`
 
@@ -58,15 +70,19 @@ Main runtime options:
 |---|---|
 | `start_date` | First simulation hour, `YYYY-MM-DD HH:MM:SS` |
 | `end_date` | End boundary of the simulation |
-| `met_files` | WRF filename template; `<date>` is replaced by `YYYY-MM-DD` and `<time>` by `HH:00:00` |
-| `wrf_static_file` | WRF file used for grid and projection information |
+| `met_format` | `WRF` (default) or `MCIP` |
+| `met_files` | WRF or MCIP METCRO2D file or filename template |
+| `wrf_static_file` | WRF grid file used by PREP in WRF mode |
+| `mcip_grid_file` | MCIP GRIDCRO2D file containing the cross-point coordinates |
+| `mcip_met3d_files` | MCIP METCRO3D file or filename template |
+| `mcip_temp_var` | Near-surface temperature variable in METCRO2D, default `TEMP2` |
 | `mechanism` | Chemical mechanism used for species mapping |
 | `static_file` | PREP-MEGAN static file |
 | `dynamic_file` | PREP-MEGAN dynamic file |
 | `prep_megan_flag` | Force PREP-MEGAN preprocessing when `.true.` |
 | `run_flower` | Enable flower emission adjustment (Under development) |
 | `run_litter` | Enable litter emission adjustment (Under development) |
-| `soil_on` | Enable the soil-emission development interface |
+| `run_bdsnp` | Enable the soil-emission development interface |
 | `output_format` | `NETCDF` or `IOAPI` |
 | `output_dir` | Output directory |
 | `griddesc_file` | CMAQ `GRIDDESC` file for IOAPI output |
@@ -76,11 +92,49 @@ Main runtime options:
 Example:
 
 ```fortran
-soil_on = .false.
+run_bdsnp = .false.
 output_format = 'IOAPI'
 ```
 
 There is **no LSM option** in the namelist.
+
+### MCIP meteorology
+
+This full-domain example runs one day using existing PREP files with 12 LAI records. Adjust the paths, dates, and `nlai` for your input data.
+
+```fortran
+&megan_nl
+  start_date       = '2021-05-28 00:00:00',
+  end_date         = '2021-05-29 00:00:00',
+  met_format       = 'MCIP',
+  met_files        = 'mcip/METCRO2D_<YYYYMMDD>.nc',
+  mcip_met3d_files = 'mcip/METCRO3D_<YYYYMMDD>.nc',
+  mcip_grid_file   = 'mcip/GRIDCRO2D.nc',
+  static_file      = 'prep_mgn_static.nc',
+  dynamic_file     = 'prep_mgn_dynamic.nc',
+  output_format    = 'NETCDF',
+/
+&prep_megan_nl
+  nlai = '12',
+/
+```
+
+Both meteorology templates accept `<date>` (YYYY-MM-DD), `<YYYYMMDD>`, and `<time>` (HH:00:00). A literal filename can hold multiple days. The driver looks up the requested UTC hour in each file's I/O API `TFLAG` independently, including at midnight. Supply the file for the calendar date of each requested hour when using a daily template.
+
+| Model input | MCIP field | Units |
+|---|---|---|
+| Latitude and longitude | GRIDCRO2D `LAT`, `LON` | degrees |
+| Near-surface temperature | METCRO2D `TEMP2`, or set `mcip_temp_var='TEMP1P5'` for older 1.5 m data | K |
+| 10 m wind speed | METCRO2D `WSPD10` | m s⁻¹ |
+| Downward shortwave radiation | METCRO2D `RGRND` | W m⁻² |
+| Air pressure | METCRO3D `PRES`, layer 1 | Pa |
+| Water vapor mixing ratio | METCRO3D `QV`, layer 1 | kg kg⁻¹ |
+
+These field choices follow MEGAN 3.21 `MET2MGN/readmcip.f`. Both inputs use the 3.3 shortwave-to-PPFD conversion (0.5 × 4.5). MCIP pressure and humidity refer to the lowest model layer. WRF uses surface pressure and the 2 m mixing ratio. These heights can lead to different emissions for meteorology from the same WRF simulation. [CMAQ meteorological input definitions](https://github.com/USEPA/CMAQ/blob/main/DOCS/Users_Guide/CMAQ_UG_ch04_model_inputs.md#47-meteorological-inputs-processed-for-the-cmaq-system-using-mcip)
+
+METCRO2D and METCRO3D must share the horizontal grid of GRIDCRO2D. Both PREP files must match the selected window in dimensions and cell centers. If MCIP already covers exactly the domain previously cropped from WRF, those PREP files can be reused with the full-domain configuration. For IOAPI output choose the GRIDDESC entry for that same window.
+
+PREP can generate the static and dynamic files directly from GRIDCRO2D and the usual vegetation inputs on square Lambert conformal, polar stereographic, and equatorial Mercator grids (I/O API GDTYP 2, 6, and 7). After PREP finishes, set `prep_megan_flag=.false.` and run the same namelist again. To reuse an existing matching pair, point `static_file` and `dynamic_file` at those files.
 
 ### `&prep_megan_nl`
 
@@ -98,18 +152,18 @@ Vegetation and LAI inputs:
 
 LAI is always provided through `lai_glb`.
 
-The following datasets are used only when `soil_on = .true.` and are reserved for future soil VOC and soil NOx development:
+The following datasets are used only when `run_bdsnp = .true.` and are reserved for future soil VOC and soil NOx development:
 
 - `clim_glb` — arid-soil information
 - `land_glb` — soil/land-type information
 - `ndep_glb` — nitrogen deposition
 - `fert_glb` — fertilizer input
 
-When `soil_on = .true.`, PREP-MEGAN also prepares `arid`, `landtype`, `NDEP`, and `NFERT`. The driver can read WRF soil-support fields for future soil-emission routines.
+When `run_bdsnp = .true.`, PREP-MEGAN also prepares `arid`, `landtype`, `NDEP`, and `NFERT`.
 
 ### `&windowdefs`
 
-Defines the selected WRF grid window:
+Defines the window on the selected meteorological grid.
 
 | Option | Description |
 |---|---|
@@ -118,15 +172,15 @@ Defines the selected WRF grid window:
 | `ncolsin` | Number of west-east grid cells |
 | `nrowsin` | Number of south-north grid cells |
 
-`x0` and `y0` are used directly by the Fortran NetCDF `start=` argument and are therefore **1-based**. These parameters should be consistant with your subdomain in CMAQ when you use the `IOAPI` output.
+`x0` and `y0` are **1-based**. For example, to select columns 3–12 and rows 2–6 on the input grid, append this group.
 
-## Running
-
-```bash
-./megan_v3.3.exe < namelist_megan
+```fortran
+&windowdefs
+  x0 = 3, y0 = 2, ncolsin = 10, nrowsin = 5,
+/
 ```
 
-Example simulation period:
+## Simulation period
 
 ```fortran
 start_date = '2021-05-28 00:00:00'
@@ -152,6 +206,16 @@ ioapi_gridname = 'M_04_08CA'
 ```
 
 IOAPI files are written directly by the Fortran program; an external shell script is not required to define the grid during execution.
+
+## Test the meteorological inputs
+
+With NumPy and SciPy available, run the regression from the repository root after building the executable.
+
+```sh
+python tests/compare_met_inputs.py exe/megan_v3.3.exe
+```
+
+The test generates two days of synthetic meteorology spanning a leap day. It compares hourly emissions for equivalent WRF and MCIP subdomains, compares automatic and explicit MCIP full-domain runs, and checks errors for inconsistent grids, invalid windows, missing records, and incompatible units.
 
 ## Development Status
 

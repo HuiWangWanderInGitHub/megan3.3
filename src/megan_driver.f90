@@ -11,6 +11,7 @@ program main
    !use nox_mod   !megan module: (megan_nox)
    !use bdsnp    !megan module: (bdsnp_nox)
    use prep_megan
+   use mcip_input
    
    implicit none
 
@@ -65,10 +66,14 @@ program main
 
    !Variables: 
    integer :: iostat
-   integer :: t,i,s!,j,k
+   integer :: t,s
    integer :: ierr,lai_num
 
    type(grid_type) :: grid
+   type(mcip_grid) :: cross_grid
+   type(mcip_stream) :: surface_stream, layer_stream
+   integer :: history_hours = 0
+   logical :: use_mcip
 
    !date-time vars:
    character(4) :: YYYY,current_year                           
@@ -79,8 +84,8 @@ program main
 
    !input variables:
    character(19), allocatable, dimension(:) :: times                         !(t)     <- from wrfout
-   real,    allocatable, dimension(:,:)     :: lon,lat,mapfac                !(x,y)   <- from wrfout
-   real,    allocatable, dimension(:,:)     :: tmp,ppfd,u10,v10,pre,hum      !(x,y,t) <- from wrfout
+   real,    allocatable, dimension(:,:)     :: lon,lat                       ! grid cell centers
+   real,    allocatable, dimension(:,:)     :: tmp,ppfd,u10,v10,pre,hum      ! current hourly fields
    real   , allocatable, dimension(:,:)     :: cell_area                     !(x,y)   <- from prep_megan
    integer, allocatable, dimension(:,:)     :: arid,non_arid,landtype        !(x,y)   <- from prep_megan
    real,    allocatable, dimension(:,:,:)   :: ctf,ef,ldf_in                 !(x,y,*) <- from prep_megan
@@ -102,8 +107,11 @@ program main
    character(len=19) :: start_date, end_date
 
    character(len=20) :: mechanism='CB05'     !'CBM6','CB6A7','RACM2','CRACM','SAPRC','NOCON'
-   character(250)    :: met_files            !path to wrf meteo files
-   character(250)    :: wrf_static_file      !path to wrf static file
+   character(16)     :: met_format='WRF'
+   character(250)    :: met_files=''          ! WRF files or MCIP METCRO2D
+   character(250)    :: mcip_met3d_files='', mcip_grid_file='', wrf_static_file=''
+   character(16)     :: mcip_temp_var='TEMP2'
+   character(250)    :: grid_file, times_file=''
    character(250)    :: static_file ='prep_mgn_static.nc'  !prep-megan file1
    character(250)    :: dynamic_file='prep_mgn_dynamic.nc' !prep-megan file2
    logical           :: prep_megan_flag=.false.
@@ -122,11 +130,12 @@ program main
    character(3)   :: nlai='12'
    real           :: lai_scale_factor=0.1
    !region defined parameters
-   integer        :: x0,y0,ncolsin,nrowsin
+   integer        :: x0=0,y0=0,ncolsin=0,nrowsin=0
    integer        :: idxs(4)
 
    !---read namelist variables and parameters
-   namelist/megan_nl/start_date,end_date,met_files,wrf_static_file,&
+   namelist/megan_nl/start_date,end_date,met_format,met_files,wrf_static_file,&
+                     mcip_grid_file,mcip_met3d_files,mcip_temp_var,&
                      mechanism,static_file,dynamic_file,prep_megan_flag,&
                      run_flower,run_litter,run_bdsnp,&
                      output_format,griddesc_file,ioapi_gridname,output_dir,write_megan_group
@@ -136,14 +145,35 @@ program main
    namelist/windowdefs/ x0,y0,ncolsin,nrowsin
    !reading megan namelist
    read(*,nml=megan_nl, iostat=iostat)
+   if (iostat /= 0) error stop "Failed to read &megan_nl"
    !reading prep_megan namelist
    read(*,nml=prep_megan_nl, iostat=iostat)
-   read(*,nml=windowdefs, iostat=iostat)
+   if (iostat /= 0) error stop "Failed to read &prep_megan_nl"
 
-   if( iostat /= 0 ) then
-     write(*,*) 'megan: failed to read namelist; error = ',iostat
-     stop
+   select case (trim(adjustl(met_format)))
+   case ('WRF','wrf')
+      use_mcip = .false.
+      grid_file = wrf_static_file
+   case ('MCIP','mcip')
+      use_mcip = .true.
+      grid_file = mcip_grid_file
+      if (grid_file == '') error stop "MCIP requires mcip_grid_file (GRIDCRO2D)"
+   case default
+      error stop "met_format must be WRF or MCIP"
+   end select
+
+   if (has_namelist_input()) then
+      read(*,nml=windowdefs,iostat=iostat)
+      if (iostat /= 0) error stop "Failed to read &windowdefs"
+      if (min(x0,y0,ncolsin,nrowsin) < 1) error stop "&windowdefs requires positive x0, y0, ncolsin and nrowsin"
+   else
+      if (.not.use_mcip) error stop "WRF requires &windowdefs"
+      call read_mcip_grid_size(grid_file,ncolsin,nrowsin)
+      x0 = 1
+      y0 = 1
    end if
+   print '(" Meteorological input: ",a)', trim(met_format)
+   print '(" Grid window (x0, y0, columns, rows):",4(1x,i0))', x0,y0,ncolsin,nrowsin
 
    ! Validate output configuration before doing the expensive MEGAN calculation.
    select case (trim(adjustl(output_format)))
@@ -193,18 +223,15 @@ program main
    inquire(file=trim(dynamic_file), exist=dynamicExists) !check if prep_megan files already present
 
    !if ( prep_megan_flag .or. (.not. fileExists) ) then
-   if ( prep_megan_flag .or. .not. (staticExists .and. dynamicExists)) then 
-      if( iostat /= 0 ) then
-        write(*,*) 'prepmegan: failed to read namelist; error = ',iostat
-        stop
-      end if
+   if ( prep_megan_flag .or. .not. (staticExists .and. dynamicExists)) then
    
      print '("========================",/," Runing PREP-MEGAN")'
-     call prep(wrf_static_file,lai_num,lai_scale_factor,&
-              eco_glb,ctf_glb,grf_glb,lai_glb,GtEcoEF,run_bdsnp,ndep_glb,fert_glb,clim_glb,land_glb,idxs)
+     call prep(grid_file,lai_num,lai_scale_factor,&
+              eco_glb,ctf_glb,grf_glb,lai_glb,GtEcoEF,run_bdsnp,ndep_glb,fert_glb,clim_glb,land_glb,idxs, &
+              use_mcip,static_file,dynamic_file)
    
-     print '("Files ",A19," and ",A19," has been created by prep_megan")',static_file,dynamic_file
-     print '("Re run it to execute MEGAN.                             ")'
+     print '("Created ",a," and ",a)',trim(static_file),trim(dynamic_file)
+     print '(a)', "Run again with prep_megan_flag=.false. to calculate emissions."
      stop
    end if
 
@@ -221,9 +248,19 @@ program main
    print '(8(A6))',megan_names
    !---
    print '(/" Read meteo grid parameters, coordinates, and times.. ")'
-   met_file=update_filename(met_files, start_date)
-   print '("   From: ",A)', trim(met_file) !debug
-   call get_grid_parameters(met_file, grid, lat, lon, times)
+   if (met_files == '') error stop "Set met_files to the meteorology filename or template"
+   if (use_mcip) then
+      if (mcip_met3d_files == '') error stop "MCIP requires mcip_met3d_files (METCRO3D)"
+      call read_mcip_grid(grid_file,idxs,cross_grid,lat,lon)
+      grid%dx = real(cross_grid%cell(1))
+      grid%dy = real(cross_grid%cell(2))
+      call check_prep_grid(static_file)
+      call check_prep_grid(dynamic_file)
+   else
+      met_file=update_filename(met_files,start_date)
+      call get_grid_parameters(met_file,grid,lat,lon,times)
+      times_file = met_file
+   end if
    !--- 
    print '(/" Get static data.. ")'
    call get_static_data(grid)
@@ -280,6 +317,8 @@ program main
                  !deallocate(out_buffer)
                  deallocate(out_buffer_all)
                  deallocate(out_buffer_emis)
+                 call close_stream(surface_stream)
+                 call close_stream(layer_stream)
                  stop 'MEGAN finished succesfully.'
             end if
          endif
@@ -297,18 +336,19 @@ program main
       endif    
       current_day=DD;current_jday=DDD;current_month=MM;current_year=YYYY  !update current date
  
-      t=findloc(Times == current_date, .true., 1)                        !get index in time dimension of current date-time
-      if ( t == 0) then                                                  !if nothing found try update Times
-         call get_Times(met_file, Times)                                 !
-         t=findloc(Times == current_date, .true.,1)                      !get index in time dimension of current date-time
-         if ( t == 0 ) then 
-            print '("(!) Date-time not found in file:",A19,A50)', current_date, met_file
-            print*, Times
-            stop
+      if (.not.use_mcip) then
+         if (met_file /= times_file) then
+            call get_Times(met_file,times)
+            times_file = met_file
+         end if
+         t = findloc(times == current_date,.true.,dim=1)
+         if (t == 0) then
+            write(*,*) 'Missing WRF time ',current_date,' in ',trim(met_file)
+            error stop 1
          end if
       end if
 
-      call get_hourly_data(grid,t,atoi(HH)+1)                                             !get hourly meteo data
+      call get_hourly_data(grid,atoi(HH)+1)                                             !get hourly meteo data
 
       !----------------------                                                             !run megan_voc
       call megan_voc(atoi(yyyy),atoi(ddd),atoi(hh),      & !date: year, julian day, hour.
@@ -328,11 +368,37 @@ program main
 
 contains
 
+   logical function has_namelist_input()
+      ! Peek without backspacing stdin (it may be a pipe). Only blank lines
+      ! and comments may precede EOF when the optional group is omitted.
+      character :: c
+      integer :: status
+      has_namelist_input = .false.
+      do
+         read(*,'(a1,tl1)',advance='no',iostat=status) c
+         if (is_iostat_end(status)) return
+         if (is_iostat_eor(status)) cycle
+         if (status /= 0) error stop "Error reading namelist input"
+         select case (c)
+         case (' ',achar(9),achar(13))
+            read(*,'(a1)',advance='no') c
+         case ('!')
+            read(*,'()',iostat=status)
+            if (is_iostat_end(status)) return
+            if (status /= 0) error stop "Error reading namelist comment"
+         case default
+            has_namelist_input = .true.
+            return
+         end select
+      end do
+   end function
+
 !UTILITIES -------------------------------------------------------------
    subroutine check(status)            !netcdf error-check function
      integer, intent(in) :: status
      if (status /= nf90_noerr) then
-       write(*,*) nf90_strerror(status); stop 'netcdf error'
+       write(*,*) nf90_strerror(status)
+       error stop "netcdf error"
      end if
    end subroutine check
    
@@ -356,30 +422,6 @@ contains
       rtoa = adjustl(rtoa)
    end function
    
-   pure function replace(string, s1, s2) result(str)
-       !replace substring "s1" with "s2" on string
-       implicit none
-       character(*), intent(in)       :: string
-       character(*), intent(in)       :: s1,s2
-       character(len(string)+len(s2)) :: str          !not very elegant
-       integer :: i,j,n,n1,n2!,dif
-       str=string;n =len(str); n1=len(s1); n2=len(s2)
-       if ( n1 == n2 ) then
-          do i=1,n-n1
-             if ( str(i:i+n1) == s1 ) str(i:i+n1) = s2
-          end do
-       else
-           i=1
-           do while ( i < len(trim(str)))
-              if ( str(i:i+n1-1) == s1 ) then
-                   str(i+n2:n)=str(i+n1:n)            !make space on str for replacement
-                   str(i:i+n2-1) = s2                 !replace! 
-              endif
-             i=i+1
-           enddo
-       endif
-   end function
-   
    !INPUT -----------------------------------------------------------------
    subroutine get_grid_parameters(meteo_file,g,lat,lon,times)
       implicit none
@@ -391,7 +433,7 @@ contains
       integer :: x_num,y_num
    
       !get parameters from meteo (WRF) file:
-      call check(nf90_open(trim(meteo_file), nf90_write, ncid ))
+      call check(nf90_open(trim(meteo_file), nf90_nowrite, ncid ))
          !grid dimensions
          call check (nf90_inq_dimid(ncid,'west_east'  ,  dimId   ))
          call check (nf90_inquire_dimension(ncid, dimId,len=x_num ))
@@ -422,19 +464,20 @@ contains
    
    subroutine get_Times(meteo_file,times)
       implicit none
-      integer :: ncid,dimId,varId,nt
+      integer :: ncid,dimId,varId,nt,i,t
       character(250) ,intent(in)                              :: meteo_file
       character(19), allocatable, intent(inout), dimension(:) :: times
    
-      call check(nf90_open(trim(meteo_file), nf90_write, ncid ))
+      call check(nf90_open(trim(meteo_file), nf90_nowrite, ncid ))
           !date and time data
           call check (nf90_inq_dimid(ncid,'Time'       ,  dimId   ))
           call check (nf90_inquire_dimension(ncid, dimId, len=nt ))
-          if ( .not. allocated(Times) ) allocate(Times(nt))
+          if (allocated(times)) deallocate(times)
+          allocate(times(nt))
           call check( nf90_inq_varid(ncId,'Times', varId)); call check(nf90_get_var(ncId, varId, times ))
           do t=1,nt
              i=scan(Times(t),'_')!index(Times(t),'_')
-             Times(t)(i:i)=' '
+             if (i > 0) Times(t)(i:i)=' '
           enddo
       call check(nf90_close(ncid))
    end subroutine
@@ -444,20 +487,51 @@ contains
        implicit none
        character(len=*),intent(in) :: file_names
        character(len=*),intent(in) :: idate
-       type(datetime)              :: tmp
-       character(len=4) :: YYYY
-       character(len=3) :: DDD
-       character(len=2) :: MM, DD, HH
-       character(len=17) :: str
-       tmp=strptime(idate,'%Y-%m-%d %H:%M:%S')
-       str=tmp%strftime('%Y %m %d %j %H')
-       read(str,*),YYYY,MM,DD,DDD,HH
-       update_filename=file_names
-       print*,yyyy,mm,dd,ddd,hh
-       if ( index(met_files,"<date>") /= 0 ) update_filename=replace(update_filename, "<date>", YYYY//"-"//MM//"-"//DD)
-       if ( index(met_files,"<time>") /= 0 ) update_filename=replace(update_filename, "<time>", HH//":00:00")           
+       update_filename = file_names
+       call substitute(update_filename,'<date>',idate(1:10))
+       call substitute(update_filename,'<time>',idate(12:19))
+       call substitute(update_filename,'<YYYYMMDD>',idate(1:4)//idate(6:7)//idate(9:10))
    end function
    
+   subroutine substitute(path,token,value)
+      character(*), intent(inout) :: path
+      character(*), intent(in) :: token,value
+      integer :: pos
+      do
+         pos = index(path,token)
+         if (pos == 0) exit
+         if (len_trim(path)-len(token)+len(value) > len(path)) error stop "Expanded met filename too long"
+         path = path(:pos-1)//value//path(pos+len(token):)
+      end do
+   end subroutine
+
+   subroutine check_prep_grid(path)
+      character(*), intent(in) :: path
+      integer :: ncid,id,length
+      real, allocatable :: coord(:,:)
+      call check(nf90_open(path,nf90_nowrite,ncid))
+      call check(nf90_inq_dimid(ncid,'west_east',id))
+      call check(nf90_inquire_dimension(ncid,id,len=length))
+      if (length /= grid%nx) error stop "PREP column count differs from the MCIP window"
+      call check(nf90_inq_dimid(ncid,'south_north',id))
+      call check(nf90_inquire_dimension(ncid,id,len=length))
+      if (length /= grid%ny) error stop "PREP row count differs from the MCIP window"
+      allocate(coord(grid%nx,grid%ny))
+      call check(nf90_inq_varid(ncid,'lat',id))
+      call check(nf90_get_var(ncid,id,coord))
+      if (.not.all(abs(coord-lat) < 0.001)) then
+         write(*,*) trim(path),' latitude differs from GRIDCRO2D window'
+         error stop 1
+      end if
+      call check(nf90_inq_varid(ncid,'lon',id))
+      call check(nf90_get_var(ncid,id,coord))
+      if (.not.all(abs(modulo(coord-lon+180.,360.)-180.) < 0.001)) then
+         write(*,*) trim(path),' longitude differs from GRIDCRO2D window'
+         error stop 1
+      end if
+      call check(nf90_close(ncid))
+   end subroutine
+
    subroutine get_static_data(g) 
      implicit none
      type(grid_type) :: g
@@ -484,7 +558,7 @@ contains
         allocate(landtype(g%nx,g%ny            ))
         print '("   Reading: ",A50)',trim(static_file)//":LAND" !static_file !land_file !debug
         !LAND                                                                               
-        call check(nf90_open(trim(static_file), nf90_write, ncid ))
+        call check(nf90_open(trim(static_file), nf90_nowrite, ncid ))
            call check( nf90_inq_varid(ncid,'LANDTYPE', var_id ))
            call check( nf90_get_var(ncid, var_id, LANDTYPE ))
 
@@ -497,7 +571,7 @@ contains
      endif
      !CTS, EFS, LDF 
       print '("   Reading: ",A50)',trim(static_file) !debug
-     call check(nf90_open(trim(static_file), nf90_write, ncid ))
+     call check(nf90_open(trim(static_file), nf90_nowrite, ncid ))
          call check( nf90_inq_varid(ncid,'cell_area', var_id ))
          call check( nf90_get_var(ncid,var_id,cell_area))
 
@@ -511,68 +585,62 @@ contains
          call check( nf90_get_var(ncid, var_id , ldf_in ))  !new v3.3
      call check(nf90_close(ncid))
    
-     !From meteo:
-     print '("   Reading: ",A50)',wrf_static_file !debug
-     if (.not. allocated(mapfac))  allocate( mapfac(g%nx,g%ny))
-     call check(nf90_open(trim(wrf_static_file), nf90_write, ncid ))
-         call check(nf90_inq_varid(ncid,'MAPFAC_M', var_id)) 
-         call check(nf90_get_var(ncid, var_id, mapfac, [1,1,1], [g%nx,g%ny,1]  ))
-     call check(nf90_close(ncid))
    end subroutine
    
-   subroutine get_hourly_data(g,t,h)
-     implicit none
-     type(grid_type)    :: g
-     integer,intent(in) :: t,h
+   subroutine get_hourly_data(g,h)
+     type(grid_type), intent(in) :: g
+     integer,intent(in) :: h
      integer :: ncid,var_id
-     
-     print*,"   Prep. hourly data.."
+
      if (.not. allocated(tmp)  ) allocate(  tmp(g%nx,g%ny))
      if (.not. allocated(ppfd) ) allocate( ppfd(g%nx,g%ny))
-     if (.not. allocated(u10)  ) allocate(  u10(g%nx,g%ny))
-     if (.not. allocated(v10)  ) allocate(  v10(g%nx,g%ny))
      if (.not. allocated(pre)  ) allocate(  pre(g%nx,g%ny))
      if (.not. allocated(hum)  ) allocate(  hum(g%nx,g%ny))
      if (.not. allocated(wind) ) allocate( wind(g%nx,g%ny))
-   
-     call check(nf90_open(trim(met_file), nf90_write, ncid ))
-       print*, '(Reading: U10)'
-       call check( nf90_inq_varid(ncid,'U10'   , var_id))
-       call check( nf90_get_var(ncid, var_id,  U10, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
-       
-       print*, '(Reading: V10)'
-       call check( nf90_inq_varid(ncid,'V10'   , var_id))
-       call check( nf90_get_var(ncid, var_id,  V10, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
-       
-       print*, '(Reading: T2)'
-       call check( nf90_inq_varid(ncid,'T2'    , var_id))
-       call check( nf90_get_var(ncid, var_id,  TMP, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
-       
-       print*, '(Reading: SWDOWN)'
-       call check( nf90_inq_varid(ncid,'SWDOWN', var_id))
-       call check( nf90_get_var(ncid, var_id,  PPFD, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
-       
-       print*, '(Reading: PSFC)'
-       call check( nf90_inq_varid(ncid,'PSFC'  , var_id))
-       call check( nf90_get_var(ncid, var_id,  PRE, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
-       
-       print*, '(Reading: Q2)'
-       call check( nf90_inq_varid(ncid,'Q2'    , var_id))
-       call check( nf90_get_var(ncid, var_id,  HUM, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
-       
-     call check(nf90_close(ncid))
-                 
-     wind=sqrt(u10*u10 + v10*v10)
-   
-     !Ground Incident Radiation [W m-2] to PPFD (Photosynthetic Photon Flux Density [W m-2])
-     ppfd=ppfd*4.5*0.5 ! ppfd = par   * 4.5    !par to ppfd
-                        ! par  = rgrnd * 0.45   !total rad to Photosyntetic Active Radiation (PAR)
+     if (use_mcip) then
+        call read_mcip_hour(surface_stream,layer_stream,met_file,update_filename(mcip_met3d_files,current_date), &
+             trim(mcip_temp_var),cross_grid,g%gx0,g%gy0,atoi(yyyy)*1000+atoi(ddd),(h-1)*10000, &
+             tmp,ppfd,wind,pre,hum)
+     else
+        if (.not.allocated(u10)) allocate(u10(g%nx,g%ny),v10(g%nx,g%ny))
+        call check(nf90_open(trim(met_file), nf90_nowrite, ncid ))
+          print*, '(Reading: U10)'
+          call check( nf90_inq_varid(ncid,'U10'   , var_id))
+          call check( nf90_get_var(ncid, var_id,  U10, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
+
+          print*, '(Reading: V10)'
+          call check( nf90_inq_varid(ncid,'V10'   , var_id))
+          call check( nf90_get_var(ncid, var_id,  V10, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
+
+          print*, '(Reading: T2)'
+          call check( nf90_inq_varid(ncid,'T2'    , var_id))
+          call check( nf90_get_var(ncid, var_id,  TMP, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
+
+          print*, '(Reading: SWDOWN)'
+          call check( nf90_inq_varid(ncid,'SWDOWN', var_id))
+          call check( nf90_get_var(ncid, var_id,  PPFD, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
+
+          print*, '(Reading: PSFC)'
+          call check( nf90_inq_varid(ncid,'PSFC'  , var_id))
+          call check( nf90_get_var(ncid, var_id,  PRE, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
+
+          print*, '(Reading: Q2)'
+          call check( nf90_inq_varid(ncid,'Q2'    , var_id))
+          call check( nf90_get_var(ncid, var_id,  HUM, start=[g%gx0,g%gy0,t], count=[g%nx,g%ny,1]  ))
+
+        call check(nf90_close(ncid))
+        wind = sqrt(u10*u10 + v10*v10)
+     end if
+
+     ! Incident shortwave [W m-2] to PPFD [umol photons m-2 s-1].
+     ppfd=ppfd*4.5*0.5
    
      !fill daily arrays:
      if (.not. allocated(tmp24) ) allocate( tmp24(g%nx,g%ny,24))
      if (.not. allocated(rad24) ) allocate( rad24(g%nx,g%ny,24))
      if (.not. allocated(wnd24) ) allocate( wnd24(g%nx,g%ny,24))
 
+     history_hours = history_hours + 1
      tmp24(:,:,h) = tmp
      rad24(:,:,h) = ppfd
      wnd24(:,:,h) = wind
@@ -590,7 +658,7 @@ contains
        !from prepmegan:
        if ( run_bdsnp ) then
           if (.not. allocated(fert)) then; allocate( fert(g%nx,g%ny));endif
-          call check(nf90_open(trim(dynamic_file), nf90_write, ncid ))
+          call check(nf90_open(trim(dynamic_file), nf90_nowrite, ncid ))
           call check(   nf90_inq_varid(ncid,'FERT'//DDD, var_id ))
           call check( nf90_get_var(ncid, var_id , FERT ))
           call check(nf90_close(ncid))
@@ -610,15 +678,15 @@ contains
             tmp_avg =288.0; !15deg Celsius (!CHECK VALUES!)
             tmp_max =293.0; !20deg Celsius (!CHECK VALUES!)
             wind_max=  2.0; !              (!CHECK VALUES!)
-       else 
-            tmp_min  = minval(tmp24, dim=3, mask=t>0)
+       ! Retain the initial daily values after a partial first day.
+       else if (history_hours == 24) then
+            tmp_min  = minval(tmp24, dim=3)
             tmp_max  = maxval(tmp24, dim=3)
             wind_max = maxval(wnd24, dim=3)
             tmp_avg  = sum(tmp24, dim=3)/24 !time_len
             ppfd_avg = sum(rad24, dim=3)/24 !time_len
-       end if             
-   
-   
+       end if
+       history_hours = 0
    end subroutine
    
    subroutine get_monthly_data(g,mm,ddd,nlai)!,lai,ndep)
@@ -641,7 +709,7 @@ contains
      print*,"   Prep. monthly LAI data.."
      if (.not. allocated(laip) ) then; allocate( laip(g%nx,g%ny));endif
      if (.not. allocated(laic) ) then; allocate( laic(g%nx,g%ny));endif
-     call check(nf90_open( trim(dynamic_file), nf90_write, ncid ))
+     call check(nf90_open( trim(dynamic_file), nf90_nowrite, ncid ))
           call check( nf90_inq_varid(ncid,'LAI', var_id ))
           call check( nf90_get_var(ncid, var_id, laic, [1,1,indx], [g%nx,g%ny,1]   ))
           if (indx .eq. 1)then
@@ -654,7 +722,7 @@ contains
      call check(nf90_close(ncid))
      if ( run_bdsnp ) then
         if (.not. allocated(ndep)) then; allocate(ndep(g%nx,g%ny));endif
-        call check(nf90_open( trim(dynamic_file), nf90_write, ncid ))
+        call check(nf90_open( trim(dynamic_file), nf90_nowrite, ncid ))
            call check( nf90_inq_varid(ncid,'NITROGEN'//MM, var_id ))
            call check( nf90_get_var(ncid, var_id , NDEP ))
         call check(nf90_close(ncid))

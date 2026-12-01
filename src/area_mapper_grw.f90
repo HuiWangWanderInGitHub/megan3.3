@@ -72,7 +72,7 @@
    CONTAINS
 
    subroutine proj_init( map_proj, lon1, lat1, truelat1, truelat2, &
-                         stdlon, dx, ide, jde )
+                         stdlon, dx, ide, jde, anchor )
 !-------------------------------------------------------------
 !  ... intialize wrf map projection
 !-------------------------------------------------------------
@@ -83,6 +83,7 @@
    integer, intent(in) :: map_proj
    integer, intent(in) :: ide
    integer, intent(in) :: jde
+   real, optional, intent(in) :: anchor(2)  ! grid indices of the supplied lon/lat
    real, intent(in)    :: lon1
    real, intent(in)    :: lat1
    real, intent(in)    :: truelat1
@@ -116,6 +117,10 @@
 
    proj%knowni   = proj%ixdim/2.
    proj%knownj   = proj%jydim/2.
+   if (present(anchor)) then
+     proj%knowni = anchor(1)
+     proj%knownj = anchor(2)
+   end if
    proj%init     = .true.
    proj%re_m     = EARTH_RADIUS_M
 
