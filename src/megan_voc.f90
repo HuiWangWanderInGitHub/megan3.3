@@ -365,11 +365,15 @@ contains
         real, intent(in) :: lai
         real, intent(in) :: distgauss(layers)
         real :: cdea(layers)
+        real :: reference_factor
         integer :: k
     
         do k = 1, layers
             cdea(k) = ccd1 * min(lai*distgauss(k), 3.0) + ccd2
         enddo
+        ! Normalize to the third layer from the canopy top at the local vegetated-area LAI.
+        reference_factor = cdea(min(3, layers))
+        cdea = cdea / reference_factor
     end function gamma_cd
     !----------------------------------------------------------------
     function gamma_laibidir(lai)  result(gambd)
