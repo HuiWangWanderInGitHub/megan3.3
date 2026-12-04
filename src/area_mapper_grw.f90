@@ -9,7 +9,7 @@
    private
    public :: lon, lat
    public :: proj_init
-   public :: area_interp
+   public :: area_interp, area_interp_canopy
    public :: area_interp2
    public :: discrete_frac
 
@@ -189,80 +189,126 @@
    end subroutine proj_init
 
 
-   subroutine area_interp( lon_edge, lat_edge, nlon, nlat, missing_value, &
-                           wrk_data, ncid, varname, grid_ndx, new_grid , flip_flag)
-!-------------------------------------------------------------
-!  ... area conserving interpolation from data to wrf grid
-!-------------------------------------------------------------
+   subroutine area_interp(lon_edge, lat_edge, nlon, nlat, missing_value, &
+                          wrk_data, ncid, varname, grid_ndx, new_grid, flip_flag)
+     integer, intent(in) :: nlon, nlat, ncid, grid_ndx
+     integer(2), intent(in) :: missing_value
+     real(8), intent(in) :: lon_edge(nlon+1), lat_edge(nlat+1)
+     real, intent(out) :: wrk_data(:,:)
+     logical, intent(in) :: new_grid, flip_flag
+     character(*), intent(in) :: varname
+     integer, allocatable :: source(:,:)
+     integer :: varid
 
-!-------------------------------------------------------------
-!  ... dummy arguments
-!-------------------------------------------------------------
-   integer, intent(in) :: nlon
-   integer, intent(in) :: nlat
-   integer, intent(in) :: grid_ndx
-   integer, intent(in) :: ncid
-   integer(2), intent(in) :: missing_value
-   real, intent(inout) :: wrk_data(:,:)
-   real(8), intent(in) :: lon_edge(nlon+1)
-   real(8), intent(in) :: lat_edge(nlat+1)
+     allocate(source(nlon,nlat))
+     call handle_ncerr(nf_inq_varid(ncid, trim(varname), varid), 'Getting '//varname)
+     call handle_ncerr(nf_get_var_int(ncid, varid, source), 'Reading '//varname)
+     where (source == missing_value) source = 0
+     wrk_data = 0.
+     call map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, add_value)
+   contains
+     subroutine add_value(col, row, src_col, src_row, weight)
+       integer, intent(in) :: col, row, src_col, src_row
+       real, intent(in) :: weight
+       integer :: file_row
+       file_row = merge(nlat+1-src_row, src_row, flip_flag)
+       wrk_data(col,row) = wrk_data(col,row) + weight * real(source(src_col,file_row))
+     end subroutine
+   end subroutine area_interp
+
+   subroutine area_interp_canopy(lon_edge, lat_edge, grid_ndx, new_grid, flip_flag, ncid, names, varids, fills, cover)
+     use netcdf, only: nf90_get_var, nf90_noerr, nf90_strerror
+     real(8), intent(in) :: lon_edge(:), lat_edge(:)
+     integer, intent(in) :: grid_ndx, ncid, varids(:)
+     logical, intent(in) :: new_grid, flip_flag
+     character(*), intent(in) :: names(:)
+     real, intent(in) :: fills(:,:)
+     real, intent(out) :: cover(:,:,:)
+
+     ! Store the overlap of each model cell with source pixels in file order.
+     type :: cell_overlaps
+       integer :: count = 0
+       integer, allocatable :: col(:), row(:)
+       real, allocatable :: weight(:)
+     end type
+     type(cell_overlaps), allocatable :: cells(:,:)
+     real, allocatable :: field(:,:)
+     integer :: lo(2), hi(2), nlon, nlat, k, col, row, p, status
+
+     nlon = size(lon_edge)-1
+     nlat = size(lat_edge)-1
+     allocate(cells(size(cover,1),size(cover,2)))
+     lo = [nlon,nlat]
+     hi = 0
+     cover = 0.
+     call map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, store_overlap)
+     if (any(hi < lo)) return
+
+     ! Read each class once, with one model-footprint-sized source field in memory.
+     write(*,'(a,i0,a,i0,a,i0,a,i0)') 'Canopy source window: ',hi(1)-lo(1)+1,' x ',hi(2)-lo(2)+1,' of ',nlon,' x ',nlat
+     allocate(field(lo(1):hi(1),lo(2):hi(2)))
+     do k = 1,size(names)
+       status = nf90_get_var(ncid, varids(k), field, start=lo, count=hi-lo+1)
+       if (status /= nf90_noerr) then
+         write(*,'(3a)') trim(names(k)), ': ', trim(nf90_strerror(status))
+         error stop 'Reading ctf_glb'
+       end if
+       where (field == fills(1,k) .or. field == fills(2,k)) field = 0.
+       if (.not. all(field >= 0. .and. field <= 100.)) then
+         write(*,'(2a)') 'ctf_glb requires cover in 0..100 percent for ', trim(names(k))
+         error stop 'Invalid canopy cover'
+       end if
+       do row = 1,size(cells,2)
+         do col = 1,size(cells,1)
+           associate(cell => cells(col,row))
+             do p = 1,cell%count
+               cover(col,row,k) = cover(col,row,k) + cell%weight(p) * field(cell%col(p),cell%row(p))
+             end do
+           end associate
+         end do
+       end do
+     end do
+   contains
+     subroutine store_overlap(col, row, src_col, src_row, weight)
+       integer, intent(in) :: col, row, src_col, src_row
+       real, intent(in) :: weight
+       integer :: capacity, file_row, pos
+       if (weight == 0.) return
+       file_row = merge(nlat+1-src_row, src_row, flip_flag)
+       associate(cell => cells(col,row), bounds => grid_specs(grid_ndx)%model_area_type(col,row))
+         if (.not. allocated(cell%weight)) then
+           capacity = (bounds%lon_e-bounds%lon_s+1)*(bounds%lat_e-bounds%lat_s+1)
+           allocate(cell%col(capacity), cell%row(capacity), cell%weight(capacity))
+         end if
+         pos = cell%count+1
+         cell%count = pos
+         cell%col(pos) = src_col
+         cell%row(pos) = file_row
+         cell%weight(pos) = weight
+       end associate
+       lo = min(lo, [src_col,file_row])
+       hi = max(hi, [src_col,file_row])
+     end subroutine
+   end subroutine area_interp_canopy
+
+   subroutine map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, add_overlap)
+   integer, intent(in) :: nlon, nlat, grid_ndx
+   real(8), intent(in) :: lon_edge(nlon+1), lat_edge(nlat+1)
    logical, intent(in) :: new_grid
-   logical, intent(in) :: flip_flag
-   character(len=*), intent(in) :: varname
-
-!-------------------------------------------------------------
-!  ... local variables
-!-------------------------------------------------------------
-   integer :: astat
-   integer :: dcell_cnt
-   integer :: varid
-   integer :: dcell_ndx
-   !integer(2), allocatable :: megan_data(:,:)
-   integer, allocatable :: megan_data(:,:)
-   integer, allocatable :: megan_data_orig(:,:)
-   integer, allocatable :: dcell_partial_lon_ndx(:)
-   integer, allocatable :: dcell_partial_lat_ndx(:)
-   real    :: dcell_area
-   real    :: wrk_sum
-   real, allocatable    :: partial_wght(:)
+   interface
+     subroutine add_overlap(col, row, src_col, src_row, weight)
+       integer, intent(in) :: col, row, src_col, src_row
+       real, intent(in) :: weight
+     end subroutine
+   end interface
+   integer :: astat, dcell_cnt, dcell_ndx
+   integer, allocatable :: dcell_partial_lon_ndx(:), dcell_partial_lat_ndx(:)
+   real :: dcell_area
+   real, allocatable :: partial_wght(:)
    logical :: dcell_outside_mcell
-   character(len=80)    :: message
    type(area_type), pointer :: model_area_type(:,:)
 
-!-------------------------------------------------------------
-!  get megan data
-!-------------------------------------------------------------
-   if( allocated( megan_data ) ) then
-     deallocate( megan_data )
-   endif
-
-   if( allocated( megan_data_orig ) ) then
-     deallocate( megan_data_orig )
-   endif
-
-   allocate( megan_data(nlon,nlat), megan_data_orig(nlon,nlat), stat=astat )
-
-   if( astat /= 0 ) then
-     write(*,*) 'area_interp: Failed to allocate megan_data; error = ',astat
-     stop 'allocation error'
-   endif
-   message = 'area_map: Failed to get variable id'
-   call handle_ncerr( nf_inq_varid( ncid, trim(varname), varid ), message )
-   message = 'Failed to read variable'
-   !call handle_ncerr( nf_get_var_int2( ncid, varid, megan_data ), message )
-   call handle_ncerr( nf_get_var_int( ncid, varid, megan_data_orig ), message )
-   where( megan_data_orig(:,:) == missing_value )
-     megan_data_orig(:,:) = 0_2
-   endwhere
-!flip data based on flipped latitude
-   if( flip_flag ) then
-    megan_data = megan_data_orig(:,nlat:1:-1)
-   else
-    megan_data = megan_data_orig
-   end if
-   
    model_area_type => grid_specs(grid_ndx)%model_area_type
-   wrk_data(:,:) = 0.
    m_lat_s = 1
    m_lat_e = proj%jydim-1
    m_lon_s = 1
@@ -401,7 +447,7 @@ cross_loop : &
              endif
            end do
          endif
-         lat_e = min( lat_e,nlat+1)
+         lat_e = min( lat_e,nlat)
 !-------------------------------------------------------------
 !  check data cell long range for cross over longitude endpoint
 !-------------------------------------------------------------
@@ -432,7 +478,6 @@ cross_loop : &
        endif is_new_grid
 
        dcell_ndx = 0
-       wrk_sum   = 0.
 !-------------------------------------------------------------
 !  loop over data cells
 !-------------------------------------------------------------
@@ -510,12 +555,11 @@ inside_mcell : &
                dcell_ndx  = dcell_ndx + 1
                dcell_area = model_area_type(mlon_ndx,mlat_ndx)%wght(dcell_ndx)
              endif
-             wrk_sum = wrk_sum + dcell_area*real(megan_data(i,j))
+             call add_overlap(mlon_ndx, mlat_ndx, i, j, dcell_area)
            endif inside_mcell
          end do data_lon_loop
        end do data_lat_loop
 
-       wrk_data(mlon_ndx,mlat_ndx) = wrk_sum
        if( new_grid .and. dcell_ndx > 0 ) then
          model_area_type(mlon_ndx,mlat_ndx)%partial_dcell_cnt = dcell_ndx
          allocate( model_area_type(mlon_ndx,mlat_ndx)%dcell_lon_ndx(dcell_ndx), &
@@ -535,17 +579,6 @@ inside_mcell : &
      end do model_lon_loop
    end do model_lat_loop
 
-   if( allocated( megan_data ) ) then
-     deallocate( megan_data )
-   endif
-
-
-   if( allocated( megan_data_orig ) ) then
-     deallocate( megan_data_orig )
-   endif
-
-
-   write(*,*) ' '
    write(*,*) 'area_interp: diagnostics'
    write(*,'(''area_interp: min model lat ndx = '',i10)') minval( model_area_type(:,:)%lat_s, &
                                                                       mask=model_area_type(:,:)%has_data )
@@ -558,9 +591,7 @@ inside_mcell : &
    write(*,'(''area_interp: interior dcell cnt         = '',i9)') sum( model_area_type(:,:)%interior_dcell_cnt )
    write(*,'(''area_interp: partial dcell cnt          = '',i9)') sum( model_area_type(:,:)%partial_dcell_cnt )
 
-!  stop 'diagnostics'
-
-   end subroutine area_interp
+   end subroutine map_area
 
    subroutine discrete_frac( lon_edge, lat_edge, nlon, nlat, missing_value, &
                            wrk_data, ncid, varname, grid_ndx, new_grid,flip_flag )
@@ -785,7 +816,7 @@ cross_loop : &
              endif
            end do
          endif
-         lat_e = min( lat_e,nlat+1)
+         lat_e = min( lat_e,nlat)
 !-------------------------------------------------------------
 !  check data cell long range for cross over longitude endpoint
 !-------------------------------------------------------------
@@ -2241,7 +2272,7 @@ cross_loop : &
              endif
            end do
          endif
-         lat_e = min( lat_e,nlat+1)
+         lat_e = min( lat_e,nlat)
 !-------------------------------------------------------------
 !  check data cell long range for cross over longitude endpoint
 !-------------------------------------------------------------

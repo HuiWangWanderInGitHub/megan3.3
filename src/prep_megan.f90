@@ -27,12 +27,10 @@ module prep_megan
 
   ! Variables
   integer :: ids, ide, jds, jde
-  integer :: ierr, astat, dimid, varid, map_proj
+  integer :: dimid, map_proj
   !integer :: x0, y0, ncolsin, nrowsin
   real :: missing_value, scale_factor
   real :: cen_lon, cen_lat, stand_lon, truelat1, truelat2, dx
-
-  real(8), allocatable :: xedge_megan(:), yedge_megan(:)
 
   logical ::  var_flag
 
@@ -44,7 +42,7 @@ module prep_megan
 contains
 
    subroutine prep(grid_file,nlai,lai_scale_factor,                    &
-                   ecotypes_file, canopy_file, growtype_file, laiv_file, GtEcoEF_file,       &
+                   ecotypes_file, canopy_file, laiv_file, GtEcoEF_file,       &
                    soil_on, nitro_file, fert_file, climate_file, landtype_file,idxs, &
                    use_mcip,static_file,dynamic_file)
      implicit none
@@ -52,7 +50,7 @@ contains
      real,    intent(in) :: lai_scale_factor
      integer, intent(in) :: idxs(:)
      character(*), intent(in) :: grid_file,static_file,dynamic_file
-     character(200), intent(in) :: ecotypes_file,canopy_file,growtype_file,&
+     character(200), intent(in) :: ecotypes_file,canopy_file,&
                                    laiv_file,climate_file,fert_file,&
                                    landtype_file,nitro_file,GtEcoEF_file
      logical, intent(in) :: soil_on,use_mcip
@@ -71,7 +69,7 @@ contains
      grid_ndx = 0
    
      !Static data:
-     call prep_static_data(window,ide,jde,canopy_file,growtype_file,ecotypes_file,GtEcoEF_file, &
+     call prep_static_data(window,ide,jde,canopy_file,ecotypes_file,GtEcoEF_file, &
                            climate_file,landtype_file,soil_on,static_file)
           ! `CTF` (*Canopy Type Fractions*):
           ! `EFs` (*Emission Factors*)     : (~19) VOC family, and Canopy Type (6)
@@ -95,29 +93,20 @@ contains
  !----------------------------------
  !  STATIC  DATA:
  !--------------------------------
-    subroutine prep_static_data(idxs,ide,jde,canopy_file,ctf_file, ecotype_file, GtEcoEF_file, &
+    subroutine prep_static_data(idxs,ide,jde,canopy_file, ecotype_file, GtEcoEF_file, &
                                 climate_file,landtype_file, soil_on,outfile)
       !use area_mapper_grw, only: lon, lat
       implicit none
       integer,         intent(in) :: idxs(:)
       integer,         intent(in) :: ide,jde
-      character(len=*),intent(in) :: canopy_file,ctf_file, ecotype_file, GtEcoEF_file  !input  files
+      character(len=*),intent(in) :: canopy_file, ecotype_file, GtEcoEF_file  !input files
       character(len=*),intent(in) :: climate_file, landtype_file  !input  files
       character(len=*), intent(in) :: outfile
       logical, intent(in) :: soil_on
  
 
-      !Coordinates & area
-      integer :: ncid,var_id
-      !integer :: xt,xe,yt,ye,nx,ny
-      integer :: i!,j,k
-      !CTF: 
-      real, allocatable :: CTF(:,:,:)          !CTF buffer
-      real, allocatable :: VCF(:,:)          !CTF buffer
-      real, allocatable :: NeedleFrac(:,:)          !CTF buffer
-      real, allocatable :: TropFrac(:,:)          !CTF buffer
-      real, allocatable :: cell_area(:,:)          !CTF buffer
-      !character(len=6)  :: CTF_LIST(6)         ![Ntr, Trop, Btr, shrub, herb, crop] ! tree]
+      integer :: i
+      real, allocatable :: CTF(:,:,:), VCF(:,:), cell_area(:,:)
       
       !Ecotype ID & Fraction, Hui
       integer, allocatable :: ecotypeid(:,:,:)
@@ -129,9 +118,8 @@ contains
       !logical              :: debug_flag
 
       allocate(CTF(ide,jde,ncantype+1))
-      allocate(TropFrac(ide,jde))
+      call read_canopy_fractions(canopy_file,ide,jde,CTF)
       allocate(cell_area(ide,jde))
-      allocate(NeedleFrac(ide,jde))
       allocate(VCF(ide,jde))
       allocate(ecotypeid(ide,jde,mxetype))
       allocate(ecotypefrac(ide,jde,mxetype))
@@ -150,7 +138,7 @@ contains
       allocate(ldf_grid(ide,jde,nldfs))     
  
       print '("prep static file: ",A19,"..")',outfile
-      call create_static_file(outfile,idxs,soil_on)
+      call create_static_file(outfile,idxs,soil_on,canopy_file)
 
       !==============================================================
       !=============Creating cell area======================
@@ -160,28 +148,9 @@ contains
 
 
       !==============================================================
-      !=============Processing Canopy Tpye Data======================
+      !=============Writing Canopy Type Data=========================
       !==============================================================
 
-      print '(A,1X,A)', "Reading:", ctf_file
-      call interpolate_area(canopy_file,"nl_tree"  ,ide,jde,NeedleFrac)
-      call interpolate_area(canopy_file,"trop_tree",ide,jde,TropFrac)
-      call interpolate_area(ctf_file,"shrub"    ,ide,jde,CTF(:,:,4))
-      call interpolate_area(ctf_file,"grass"    ,ide,jde,CTF(:,:,5))
-      call interpolate_area(ctf_file,"crop"     ,ide,jde,CTF(:,:,6))
-      call interpolate_area(ctf_file,"tree"     ,ide,jde,CTF(:,:,7))
- 
-      !needleleaf tree
-      CTF(:,:,1)=CTF(:,:,7)*(NeedleFrac/100.0)*(1.0-TropFrac/100.0)
-      !tropical tree
-      CTF(:,:,2)=CTF(:,:,7)*(TropFrac/100.0)
-      !boradleaf tree
-      CTF(:,:,3)=CTF(:,:,7)*(1.0-TropFrac/100.0)*(1.0-NeedleFrac/100.0) 
-
-
-      !WRITE CTF:
-      CTF=CTF*0.01 ! % to fraction.
-      
       call write_3d_var(outfile,"CTF",CTF,idxs,ncantype+1 )
 
 
@@ -220,17 +189,13 @@ contains
       call write_3d_var(outfile,"LDF_CROP" ,ldf_crop,idxs,nldfs )
 
       VCF = sum(CTF(:,:,4:7),dim=3)
-      do i=1,nefs
-        ef_growthform(:,:,i,4) = ef_growthform(:,:,i,4)*CTF(:,:,7)/VCF!Tree 
-        ef_growthform(:,:,i,3) = ef_growthform(:,:,i,3)*CTF(:,:,4)/VCF!Shrub 
-        ef_growthform(:,:,i,2) = ef_growthform(:,:,i,2)*CTF(:,:,5)/VCF!Herb 
-        ef_growthform(:,:,i,1) = ef_growthform(:,:,i,1)*CTF(:,:,6)/VCF!Crop 
-      end do
-      do i=1,nldfs
-        ef_growthform(:,:,nefs+i,4) = ef_growthform(:,:,nefs+i,4)*CTF(:,:,7)/VCF!Tree 
-        ef_growthform(:,:,nefs+i,3) = ef_growthform(:,:,nefs+i,3)*CTF(:,:,4)/VCF!Shrub 
-        ef_growthform(:,:,nefs+i,2) = ef_growthform(:,:,nefs+i,2)*CTF(:,:,5)/VCF!Herb 
-        ef_growthform(:,:,nefs+i,1) = ef_growthform(:,:,nefs+i,1)*CTF(:,:,6)/VCF!Crop 
+      ! Bare and water cells have zero weights for all four growth forms.
+      where (VCF == 0.) VCF = 1.
+      do i=1,ncat
+        ef_growthform(:,:,i,4) = ef_growthform(:,:,i,4)*CTF(:,:,7)/VCF ! Tree
+        ef_growthform(:,:,i,3) = ef_growthform(:,:,i,3)*CTF(:,:,4)/VCF ! Shrub
+        ef_growthform(:,:,i,2) = ef_growthform(:,:,i,2)*CTF(:,:,5)/VCF ! Herb
+        ef_growthform(:,:,i,1) = ef_growthform(:,:,i,1)*CTF(:,:,6)/VCF ! Crop
       end do
 
       ef_grid(:,:,:) = sum(ef_growthform(:,:,1:nefs,:),dim=4) 
@@ -260,8 +225,6 @@ contains
       deallocate(CTF)
       deallocate(VCF)
       deallocate(cell_area)
-      deallocate(TropFrac)
-      deallocate(NeedleFrac)
       deallocate(ecotypeid)
       deallocate(ecotypefrac)
       deallocate(ef_growthform)
@@ -356,232 +319,143 @@ contains
    !===================================================
    !Other interpolation
    !===================================================
-   subroutine interpolate_area(inpfile, varname, ide, jde,data_out )
-       use netcdf
-       character(len=*), intent(in) :: inpfile,varname
-       integer, intent(in) :: ide, jde
-       real, intent(inout) :: data_out(:,:)
-   
-       !local var
-       integer :: n
-       integer :: ncid
-       integer :: nlon_megan, nlat_megan
-       logical :: new_grid,flip_flag
-       integer :: missing_value
-       real, allocatable :: megan_lons(:), megan_lats(:), megan_lats_orig(:)
-       character(len=256) :: message
-   
-   
-       !==============================================================================================
-       message = 'Opening MEGAN file: '//trim(inpfile)
-       call handle_ncerr(nf90_open(trim(inpfile), NF90_NOWRITE, ncid), message)
-       call handle_ncerr(nf90_inq_dimid(ncid, 'lon', dimid), 'Getting lon dimension')
-       call handle_ncerr(nf90_inquire_dimension(ncid, dimid, len=nlon_megan), 'Inquiring lon dimension')
-       call handle_ncerr(nf90_inq_dimid(ncid, 'lat', dimid), 'Getting lat dimension')
-       call handle_ncerr(nf90_inquire_dimension(ncid, dimid, len=nlat_megan), 'Inquiring lat dimension')
-   
-       allocate(megan_lons(nlon_megan), megan_lats(nlat_megan), megan_lats_orig(nlat_megan), stat=ierr)
-       call handle_ncerr(nf90_inq_varid(ncid, 'lon', varid), 'Getting lon variable')
-       call handle_ncerr(nf90_get_var(ncid, varid, megan_lons), 'Reading lon data')
-       call handle_ncerr(nf90_inq_varid(ncid, 'lat', varid), 'Getting lat variable')
-       call handle_ncerr(nf90_get_var(ncid, varid, megan_lats_orig), 'Reading lat data')
-       !==============================================================================================
-   
-       ! Flip latitude if decreasing
-       flip_flag = .false.
-       if (megan_lats_orig(2) < megan_lats_orig(1)) then
-         flip_flag = .true.
-         megan_lats = megan_lats_orig(nlat_megan:1:-1)
-       else
-         megan_lats = megan_lats_orig
-       endif
-       deallocate(megan_lats_orig)
-   
-       !==============================================================================================
-       !==============================================================================================
-       allocate(xedge_megan(nlon_megan+1), yedge_megan(nlat_megan+1), stat=ierr)
-       xedge_megan(2:nlon_megan) = 0.5_8 * (megan_lons(1:nlon_megan-1) + megan_lons(2:nlon_megan))
-       xedge_megan(1) = megan_lons(1) - 0.5_8 * (megan_lons(2) - megan_lons(1))
-       xedge_megan(nlon_megan+1) = megan_lons(nlon_megan) + 0.5_8 * (megan_lons(nlon_megan) - megan_lons(nlon_megan-1))
-   
-       yedge_megan(2:nlat_megan) = 0.5_8 * (megan_lats(1:nlat_megan-1) + megan_lats(2:nlat_megan))
-       yedge_megan(1) = megan_lats(1) - 0.5_8 * (megan_lats(2) - megan_lats(1))
-       yedge_megan(nlat_megan+1) = megan_lats(nlat_megan) + 0.5_8 * (megan_lats(nlat_megan) - megan_lats(nlat_megan-1))
-       !==============================================================================================
-       !==============================================================================================
-   
-       new_grid = .true.
-       do n = 1,grid_cnt
-         if( grid_specs(n)%nlons /= nlon_megan .or. grid_specs(n)%nlats /= nlat_megan ) then
-           cycle
-         endif
-         if( any( grid_specs(n)%lon(:) /= megan_lons(:) ) ) then
-           cycle
-         endif
-         if( any( grid_specs(n)%lat(:) /= megan_lats(:) ) ) then
-           cycle
-         endif
-         grid_ndx = n
-         new_grid = .false.
-         exit
-       end do
-   
-       if(new_grid)then
-         !load the new grid
-         print '(A)', "This is a new grid"
-         grid_ndx = grid_cnt + 1
-         grid_cnt = grid_ndx
-         allocate(grid_specs(grid_ndx)%lon(nlon_megan), stat=ierr)
-         allocate(grid_specs(grid_ndx)%lat(nlat_megan), stat=ierr)
-         grid_specs(grid_ndx)%lon = megan_lons
-         grid_specs(grid_ndx)%lat = megan_lats
-         grid_specs(grid_ndx)%nlons = nlon_megan
-         grid_specs(grid_ndx)%nlats = nlat_megan
-   
-         allocate(grid_specs(grid_ndx)%model_area_type(ide, jde), stat=astat)
-         grid_specs(grid_ndx)%model_area_type(:,:)%has_data = .false.
-         grid_specs(grid_ndx)%model_area_type(:,:)%active_dcell_cnt = 0
-         grid_specs(grid_ndx)%model_area_type(:,:)%total_dcell_cnt = 0
-         grid_specs(grid_ndx)%model_area_type(:,:)%interior_dcell_cnt = 0
-         grid_specs(grid_ndx)%model_area_type(:,:)%partial_dcell_cnt = 0 
-       else
-         print '(A)', "This is an old grid"
-         print '(A,1X,I0)', "Using grid #",grid_cnt
+   subroutine read_canopy_fractions(path,nx,ny,ctf)
+     character(*), intent(in) :: path
+     integer, intent(in) :: nx,ny
+     real, intent(out) :: ctf(nx,ny,ncantype+1)
+     ! CTF order is shared with the canopy characteristics in MEGAN.EXT.
+     character(7), parameter :: names(ncantype) = [character(7) :: 'NEEDTR','TROPBE','BROADTR','SHRUB','GRASS','CROP']
+     character(32) :: units
+     character(16), parameter :: missing_attrs(2) = [character(16) :: '_FillValue','missing_value']
+     integer :: ncid, axes(2), varids(ncantype), ndims, dims(nf90_max_var_dims), k, a, status
+     real :: fills(2,ncantype)
+     real(8), allocatable :: xedge(:), yedge(:)
+     logical :: new_grid, flip
+
+     print '(2a)', 'Reading canopy cover: ',trim(path)
+     call open_input_grid(path,nx,ny,ncid,axes,xedge,yedge,new_grid,flip)
+     do k = 1,ncantype
+       call handle_ncerr(nf90_inq_varid(ncid,trim(names(k)),varids(k)), 'ctf_glb: '//trim(names(k)))
+       dims = 0
+       call handle_ncerr(nf90_inquire_variable(ncid,varids(k),ndims=ndims,dimids=dims), 'Dimensions of '//names(k))
+       if (ndims /= 2 .or. any(dims(:2) /= axes)) then
+         write(*,'(3a)') 'ctf_glb: ',trim(names(k)),' must have NetCDF dimensions (lat, lon)'
+         error stop 'Invalid canopy dimensions'
        end if
-   
-       !=====================================Find missing value=======================================
-       print*, "========================================="
-       print '(A,1X,A)', "Area Conserving interpolation for ", varname
-       print*, "========================================="
-       call handle_ncerr(nf90_inq_varid(ncid, varname, varid), 'Getting var variable')
-       call handle_ncerr(nf90_get_att(ncid, varid, "missing_value", missing_value),"Error reading missing_value")
-       !==============================================================================================
-   
-       call area_interp( xedge_megan, yedge_megan, nlon_megan, nlat_megan, int(missing_value,2), &
-                         data_out, ncid, varname, grid_ndx, new_grid, flip_flag)
-   
-       call handle_ncerr(nf90_close(ncid), 'Closing Ecotype file')
-   
-       deallocate(xedge_megan)
-       deallocate(yedge_megan)
-       deallocate(megan_lons)
-       deallocate(megan_lats)
+       call handle_ncerr(nf90_get_att(ncid,varids(k),'units',units), 'Units of '//names(k))
+       select case (trim(units))
+       case ('%', 'percent', 'percentage')
+         continue
+       case default
+         write(*,'(4a)') 'ctf_glb: ',trim(names(k)),' requires percent cover, found ',trim(units)
+         error stop 'Invalid canopy units'
+       end select
+       do a = 1,size(missing_attrs)
+         status = nf90_get_att(ncid,varids(k),trim(missing_attrs(a)),fills(a,k))
+         if (status == nf90_enotatt) then
+           fills(a,k) = nf90_fill_float
+         else
+           call handle_ncerr(status,trim(missing_attrs(a))//' of '//names(k))
+         end if
+       end do
+     end do
+     call area_interp_canopy(xedge,yedge,grid_ndx,new_grid,flip,ncid,names,varids,fills,ctf(:,:,1:ncantype))
+     call handle_ncerr(nf90_close(ncid),'Closing '//path)
+     ctf(:,:,1:ncantype) = ctf(:,:,1:ncantype) * 0.01
+     ctf(:,:,7) = sum(ctf(:,:,1:3),dim=3)
+   end subroutine read_canopy_fractions
+
+   subroutine open_input_grid(path,nx,ny,ncid,axes,xedge,yedge,new_grid,flip)
+     character(*), intent(in) :: path
+     integer, intent(in) :: nx,ny
+     integer, intent(out) :: ncid, axes(2)
+     real(8), allocatable, intent(out) :: xedge(:),yedge(:)
+     logical, intent(out) :: new_grid,flip
+     real, allocatable :: lons(:), lats(:)
+     integer :: nlon,nlat,id,n
+
+     call handle_ncerr(nf90_open(path,nf90_nowrite,ncid),'Opening '//path)
+     call handle_ncerr(nf90_inq_dimid(ncid,'lon',axes(1)),'Getting lon dimension')
+     call handle_ncerr(nf90_inq_dimid(ncid,'lat',axes(2)),'Getting lat dimension')
+     call handle_ncerr(nf90_inquire_dimension(ncid,axes(1),len=nlon),'Getting lon size')
+     call handle_ncerr(nf90_inquire_dimension(ncid,axes(2),len=nlat),'Getting lat size')
+     if (min(nlon,nlat) < 2) error stop 'PREP requires at least two source centers per axis'
+     allocate(lons(nlon),lats(nlat))
+     call handle_ncerr(nf90_inq_varid(ncid,'lon',id),'Getting lon variable')
+     call handle_ncerr(nf90_get_var(ncid,id,lons),'Reading lon')
+     call handle_ncerr(nf90_inq_varid(ncid,'lat',id),'Getting lat variable')
+     call handle_ncerr(nf90_get_var(ncid,id,lats),'Reading lat')
+     flip = lats(2) < lats(1)
+     if (flip) lats = lats(nlat:1:-1)
+     if (any(lons(2:) <= lons(:nlon-1)) .or. any(lats(2:) <= lats(:nlat-1))) &
+       error stop 'PREP requires increasing longitude and monotonic latitude'
+     allocate(xedge(nlon+1),yedge(nlat+1))
+     xedge(2:nlon) = 0.5_8 * (lons(:nlon-1) + lons(2:))
+     xedge(1) = lons(1) - 0.5_8 * (lons(2)-lons(1))
+     xedge(nlon+1) = lons(nlon) + 0.5_8 * (lons(nlon)-lons(nlon-1))
+     yedge(2:nlat) = 0.5_8 * (lats(:nlat-1) + lats(2:))
+     yedge(1) = lats(1) - 0.5_8 * (lats(2)-lats(1))
+     yedge(nlat+1) = lats(nlat) + 0.5_8 * (lats(nlat)-lats(nlat-1))
+
+     new_grid = .false.
+     do n = 1, grid_cnt
+       if (grid_specs(n)%nlons /= nlon .or. grid_specs(n)%nlats /= nlat) cycle
+       if (any(grid_specs(n)%lon /= lons) .or. any(grid_specs(n)%lat /= lats)) cycle
+       grid_ndx = n
+       return
+     end do
+     new_grid = .true.
+     if (grid_cnt == size(grid_specs)) error stop 'Too many PREP source grids'
+     grid_cnt = grid_cnt+1
+     grid_ndx = grid_cnt
+     associate(g => grid_specs(grid_ndx))
+       g%nlons = nlon
+       g%nlats = nlat
+       allocate(g%lon(nlon),g%lat(nlat))
+       g%lon = lons
+       g%lat = lats
+       allocate(g%model_area_type(nx,ny))
+       g%model_area_type%has_data = .false.
+       g%model_area_type%active_dcell_cnt = 0
+       g%model_area_type%total_dcell_cnt = 0
+       g%model_area_type%interior_dcell_cnt = 0
+       g%model_area_type%partial_dcell_cnt = 0
+     end associate
+   end subroutine open_input_grid
+
+   subroutine interpolate_area(inpfile,varname,ide,jde,data_out)
+     character(*), intent(in) :: inpfile,varname
+     integer, intent(in) :: ide,jde
+     real, intent(out) :: data_out(:,:)
+     integer :: ncid,axes(2),id,missing
+     logical :: new_grid,flip
+     real(8), allocatable :: xedge(:),yedge(:)
+
+     call open_input_grid(inpfile,ide,jde,ncid,axes,xedge,yedge,new_grid,flip)
+     call handle_ncerr(nf90_inq_varid(ncid,varname,id),'Getting '//varname)
+     call handle_ncerr(nf90_get_att(ncid,id,'missing_value',missing),'missing_value of '//varname)
+     call area_interp(xedge,yedge,size(xedge)-1,size(yedge)-1,int(missing,2),data_out,ncid,varname,grid_ndx,new_grid,flip)
+     call handle_ncerr(nf90_close(ncid),'Closing '//inpfile)
    end subroutine interpolate_area
-   !===================================================
-   !Ecotype interpolation
-   !===================================================
-   subroutine interpolate_ecotype(inpfile, varname, ide, jde, ecotypeid,ecotypefrac)
-       use netcdf
-       character(len=*), intent(in) :: inpfile,varname
-       integer, intent(in) :: ide, jde
-       integer,  intent(inout) :: ecotypeid(:,:,:)
-       real,  intent(inout) :: ecotypefrac(:,:,:)
-   
-       !local var
-       integer :: ncid
-       integer :: n
-       integer :: nlon_megan, nlat_megan
-       logical :: new_grid,flip_flag
-       integer :: missing_value
-       real, allocatable :: megan_lons(:), megan_lats(:), megan_lats_orig(:)
-       real, allocatable :: out_data(:,:,:,:)
-       character(len=256) :: message
-    
-       !==============================================================================================
-       message = 'Opening MEGAN file: '//trim(inpfile)
-       call handle_ncerr(nf90_open(trim(inpfile), NF90_NOWRITE, ncid), message)
-       call handle_ncerr(nf90_inq_dimid(ncid, 'lon', dimid), 'Getting lon dimension')
-       call handle_ncerr(nf90_inquire_dimension(ncid, dimid, len=nlon_megan), 'Inquiring lon dimension')
-       call handle_ncerr(nf90_inq_dimid(ncid, 'lat', dimid), 'Getting lat dimension')
-       call handle_ncerr(nf90_inquire_dimension(ncid, dimid, len=nlat_megan), 'Inquiring lat dimension')
-   
-       allocate(megan_lons(nlon_megan), megan_lats(nlat_megan), megan_lats_orig(nlat_megan), stat=ierr)
-       call handle_ncerr(nf90_inq_varid(ncid, 'lon', varid), 'Getting lon variable')
-       call handle_ncerr(nf90_get_var(ncid, varid, megan_lons), 'Reading lon data')
-   
-       call handle_ncerr(nf90_inq_varid(ncid, 'lat', varid), 'Getting lat variable')
-       call handle_ncerr(nf90_get_var(ncid, varid, megan_lats_orig), 'Reading lat data')
-       !==============================================================================================
-   
-       ! Flip latitude if decreasing
-       flip_flag = .false.
-       if (megan_lats_orig(2) < megan_lats_orig(1)) then
-         flip_flag = .true.
-         megan_lats = megan_lats_orig(nlat_megan:1:-1)
-       else
-         megan_lats = megan_lats_orig
-       endif
-       deallocate(megan_lats_orig)
-   
-       !==============================================================================================
-       !=========================================find the grid edge===================================
-       !==============================================================================================
-       allocate(xedge_megan(nlon_megan+1), yedge_megan(nlat_megan+1), stat=ierr)
-       xedge_megan(2:nlon_megan) = 0.5_8 * (megan_lons(1:nlon_megan-1) + megan_lons(2:nlon_megan))
-       xedge_megan(1) = megan_lons(1) - 0.5_8 * (megan_lons(2) - megan_lons(1))
-       xedge_megan(nlon_megan+1) = megan_lons(nlon_megan) + 0.5_8 * (megan_lons(nlon_megan) - megan_lons(nlon_megan-1))
-   
-       yedge_megan(2:nlat_megan) = 0.5_8 * (megan_lats(1:nlat_megan-1) + megan_lats(2:nlat_megan))
-       yedge_megan(1) = megan_lats(1) - 0.5_8 * (megan_lats(2) - megan_lats(1))
-       yedge_megan(nlat_megan+1) = megan_lats(nlat_megan) + 0.5_8 * (megan_lats(nlat_megan) - megan_lats(nlat_megan-1))
-       !==============================================================================================
-       !==============================================================================================
-   
-       new_grid = .true.
-       do n = 1,grid_cnt
-         if( grid_specs(n)%nlons /= nlon_megan .or. grid_specs(n)%nlats /= nlat_megan ) then
-           cycle
-         endif
-         if( any( grid_specs(n)%lon(:) /= megan_lons(:) ) ) then
-           cycle
-         endif
-         if( any( grid_specs(n)%lat(:) /= megan_lats(:) ) ) then
-           cycle
-         endif
-         grid_ndx = n
-         new_grid = .false.
-         exit
-       end do
-   
-       if(new_grid)then
-         !load the new grid
-         grid_ndx = grid_cnt + 1
-         grid_cnt = grid_ndx
-         allocate(grid_specs(grid_ndx)%lon(nlon_megan), stat=ierr)
-         allocate(grid_specs(grid_ndx)%lat(nlat_megan), stat=ierr)
-         grid_specs(grid_ndx)%lon = megan_lons
-         grid_specs(grid_ndx)%lat = megan_lats
-   
-         allocate(grid_specs(grid_ndx)%model_area_type(ide, jde), stat=astat)
-         grid_specs(grid_ndx)%model_area_type(:,:)%has_data = .false.
-         grid_specs(grid_ndx)%model_area_type(:,:)%active_dcell_cnt = 0
-         grid_specs(grid_ndx)%model_area_type(:,:)%total_dcell_cnt = 0
-         grid_specs(grid_ndx)%model_area_type(:,:)%interior_dcell_cnt = 0
-         grid_specs(grid_ndx)%model_area_type(:,:)%partial_dcell_cnt = 0 
-       end if
-       
-       !==============================================================================================
-       !=========================================get the missing value================================
-       !==============================================================================================
-   
-       call handle_ncerr(nf90_inq_varid(ncid, varname, varid), 'Getting var variable')
-       call handle_ncerr(nf90_get_att(ncid, varid, "missing_value", missing_value),"Error reading missing_value")
-       !==============================================================================================
-   
-       allocate(out_data(ide,jde,mxetype,2))
-       call discrete_frac(xedge_megan, yedge_megan, nlon_megan, nlat_megan, int(missing_value, 2), &
-                          out_data, ncid, varname, grid_ndx, new_grid, flip_flag)
-       !ecotypeid = int(ecotypefrac)
-       ecotypeid(:,:,:)   = int(out_data(:,:,:,1))
-       ecotypefrac(:,:,:) = out_data(:,:,:,2)
-       !==============================================================================================
-       call handle_ncerr(nf90_close(ncid), 'Closing Ecotype file')
-   
-       deallocate(xedge_megan)
-       deallocate(yedge_megan)
-       deallocate(megan_lons)
-       deallocate(megan_lats)
-       deallocate(out_data)
+
+   subroutine interpolate_ecotype(inpfile,varname,ide,jde,ecotypeid,ecotypefrac)
+     character(*), intent(in) :: inpfile,varname
+     integer, intent(in) :: ide,jde
+     integer, intent(out) :: ecotypeid(:,:,:)
+     real, intent(out) :: ecotypefrac(:,:,:)
+     integer :: ncid,axes(2),id,missing
+     logical :: new_grid,flip
+     real(8), allocatable :: xedge(:),yedge(:)
+     real, allocatable :: out_data(:,:,:,:)
+
+     call open_input_grid(inpfile,ide,jde,ncid,axes,xedge,yedge,new_grid,flip)
+     call handle_ncerr(nf90_inq_varid(ncid,varname,id),'Getting '//varname)
+     call handle_ncerr(nf90_get_att(ncid,id,'missing_value',missing),'missing_value of '//varname)
+     allocate(out_data(ide,jde,mxetype,2))
+     call discrete_frac(xedge,yedge,size(xedge)-1,size(yedge)-1,int(missing,2),out_data,ncid,varname,grid_ndx,new_grid,flip)
+     ecotypeid = int(out_data(:,:,:,1))
+     ecotypefrac = out_data(:,:,:,2)
+     call handle_ncerr(nf90_close(ncid),'Closing '//inpfile)
    end subroutine interpolate_ecotype
 
 
@@ -690,11 +564,11 @@ contains
    
    end subroutine wrf_file
 !=======================================================================
-   subroutine create_static_file(outfile,idxs,soil_on)
+   subroutine create_static_file(outfile,idxs,soil_on,canopy_file)
      use netcdf
      use area_mapper_grw, only: lon, lat
      implicit none
-     character(len=*),intent(in) :: outfile  
+     character(len=*),intent(in) :: outfile,canopy_file
      integer,         intent(in) :: idxs(:)
      logical,         intent(in) :: soil_on
       
@@ -735,10 +609,11 @@ contains
         !call check(nf90_def_var(ncid, "ETY" , NF90_INT, [x_dim_id,y_dim_id],var_id)) !debug
         ! CTF:
         call check(nf90_def_var(ncid, "CTF" , NF90_FLOAT, [x_dim_id,y_dim_id,cty_dim_id],var_id))
+        call check(nf90_put_att(ncid, var_id, "source_file", trim(canopy_file)))
         call check(nf90_put_att(ncid, var_id,"long_name", "CANOPY_TYPE_FRACTION"               ))
         call check(nf90_put_att(ncid, var_id,"units"    , "fraction"                                  ))
         call check(nf90_put_att(ncid, var_id,"Description",&
-       "Canopy Type Fraction:1.Needleleaf Trees;2. Tropical Trees; 3.Broadleaf Tree;4. Shrub;5. Herb;6.  Crop;7. Total Tree Fraction" ))
+             "1 NEEDTR, 2 TROPBE, 3 BROADTR, 4 SHRUB, 5 GRASS, 6 CROP, 7 total tree cover (layers 1+2+3)" ))
         ! EFs:
         ! EFs for all
         call check(nf90_def_var(ncid, "EFS" , NF90_FLOAT, [x_dim_id,y_dim_id,ef_dim_id], var_id))
@@ -811,8 +686,6 @@ contains
         call check(nf90_put_att(ncid, nf90_global,"FILEDESC" , "MEGAN input file"   ))
         call check(nf90_put_att(ncid, nf90_global,"HISTORY"  , ""                   ))
         call check(nf90_enddef(ncid))
-            !Get and write variables:
-        call check(nf90_open(outfile, nf90_write, ncid ))
             !Coordinates:
             call check(nf90_inq_varid(ncid,"lon" ,var_id))
             call check(nf90_put_var(ncid, var_id, lon(xt:xe,yt:ye)))
@@ -881,8 +754,6 @@ contains
         call check(nf90_put_att(ncid, nf90_global,"FILEDESC" , "MEGAN input file"   ))
         call check(nf90_put_att(ncid, nf90_global,"HISTORY"  , ""                   ))
         call check(nf90_enddef(ncid))
-            !Get and write variables:
-        call check(nf90_open(outfile, nf90_write, ncid ))
             !Coordinates:
             call check(nf90_inq_varid(ncid,"lon" ,var_id))
             call check(nf90_put_var(ncid, var_id, lon(xt:xe,yt:ye)))
@@ -1065,8 +936,8 @@ contains
       character(len=*), intent(in) :: mes
    
       if( ret /= nf90_noerr ) then
-         write(*,*) nf90_strerror( ret )
-         stop 'netcdf error'
+         write(*,'(3a)') trim(mes), ': ', trim(nf90_strerror(ret))
+         error stop 'PREP NetCDF error'
       endif
    
    end subroutine handle_ncerr

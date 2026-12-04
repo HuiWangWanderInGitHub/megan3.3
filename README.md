@@ -145,12 +145,15 @@ Vegetation and LAI inputs:
 | `nlai` | Number of LAI records in the LAI input file |
 | `lai_scale_factor` | Scale factor applied to LAI |
 | `eco_glb` | Ecotype dataset |
-| `ctf_glb` | Tree-type fraction dataset |
-| `grf_glb` | Growth-form fraction dataset |
+| `ctf_glb` | Annual ESA CCI NetCDF file with six canopy covers, e.g. `ESACCI_GF_1km_2020.nc` |
 | `lai_glb` | User-prepared LAI dataset |
 | `GtEcoEF` | Emission-factor lookup table |
 
-LAI is always provided through `lai_glb`.
+Set `ctf_glb` to the canopy file for the desired year and remove `grf_glb` from older namelists. Each field contains unpacked percentages of the whole grid cell on `(lat, lon)`. PREP accepts either latitude order and gives declared missing pixels zero cover in the area-weighted sum. Partly vegetated cells retain their uncovered area.
+
+PREP opens the canopy file once and reads each field over the source window covered by the model grid. The static file stores six fractions in MEGAN order, `NEEDTR`, `TROPBE`, `BROADTR`, `SHRUB`, `GRASS`, and `CROP`. Layer 7 stores total tree cover, the sum of layers 1–3. PREP uses that subtotal once when weighting the tree emission factors and light-dependent fractions. Bare cells have zero integrated factors. The `CTF` variable records the canopy input path in its `source_file` attribute.
+
+When switching canopy files, select new `static_file` and `dynamic_file` output names and run PREP once. PREP writes both files. Set `prep_megan_flag=.false.` for the subsequent emissions run. LAI comes from `lai_glb`.
 
 The following datasets are used only when `run_bdsnp = .true.` and are reserved for future soil VOC and soil NOx development:
 
@@ -216,6 +219,8 @@ python tests/compare_met_inputs.py exe/megan_v3.3.exe
 ```
 
 The test generates two days of synthetic meteorology spanning a leap day. It compares hourly emissions for equivalent WRF and MCIP subdomains, compares automatic and explicit MCIP full-domain runs, and checks errors for inconsistent grids, invalid windows, missing records, and incompatible units.
+
+To check canopy preprocessing with NumPy and netCDF4, run `python tests/check_canopy_input.py exe/megan_v3.3.exe`. The test checks all seven static CTF layers and growth-form weighting against independent cell overlaps.
 
 ## Development Status
 

@@ -125,8 +125,7 @@ program main
    logical           :: run_flower=.false., run_litter=.false.
 
    !prep-megan namelist variables:
-   character(200) :: eco_glb,ctf_glb,grf_glb,lai_glb,clim_glb,land_glb,fert_glb,ndep_glb,GtEcoEF
-   !character(200) :: griddesc,gridname,eco_glb,ctf_glb,lai_glb,clim_glb,land_glb,fert_glb,ndep_glb,GtEcoEF
+   character(200) :: eco_glb,ctf_glb='',lai_glb,clim_glb,land_glb,fert_glb,ndep_glb,GtEcoEF
    character(3)   :: nlai='12'
    real           :: lai_scale_factor=0.1
    !region defined parameters
@@ -140,7 +139,7 @@ program main
                      run_flower,run_litter,run_bdsnp,&
                      output_format,griddesc_file,ioapi_gridname,output_dir,write_megan_group
    namelist/prep_megan_nl/ nlai,lai_scale_factor,&
-                          eco_glb,ctf_glb,grf_glb,lai_glb,&
+                          eco_glb,ctf_glb,lai_glb,&
                           GtEcoEF,ndep_glb,fert_glb,clim_glb,land_glb
    namelist/windowdefs/ x0,y0,ncolsin,nrowsin
    !reading megan namelist
@@ -226,8 +225,9 @@ program main
    if ( prep_megan_flag .or. .not. (staticExists .and. dynamicExists)) then
    
      print '("========================",/," Runing PREP-MEGAN")'
+     if (ctf_glb == '') error stop "PREP requires ctf_glb with six canopy cover fields"
      call prep(grid_file,lai_num,lai_scale_factor,&
-              eco_glb,ctf_glb,grf_glb,lai_glb,GtEcoEF,run_bdsnp,ndep_glb,fert_glb,clim_glb,land_glb,idxs, &
+              eco_glb,ctf_glb,lai_glb,GtEcoEF,run_bdsnp,ndep_glb,fert_glb,clim_glb,land_glb,idxs, &
               use_mcip,static_file,dynamic_file)
    
      print '("Created ",a," and ",a)',trim(static_file),trim(dynamic_file)
