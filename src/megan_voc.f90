@@ -176,6 +176,9 @@ subroutine megan_voc (yyyy,ddd,hh,                         & !year,julian day,ho
            shade_tk_total  = 0.0
            sun_frac_total  = 0.0
 
+           ! Convert grid-cell LAI to LAI per unit of vegetated ground area.
+           laiv = min(8.0, LAIc(i,j)/TotalCT)
+
            do k = 1,NRTYP   !canopy types
              if ( ctf(i,j,k) .ne. 0.0 ) then
                 sun_ppfd   = 0.0
@@ -186,12 +189,6 @@ subroutine megan_voc (yyyy,ddd,hh,                         & !year,julian day,ho
 
                 !(4) canopy radiation dist (ppdf)
                 !
-                laiv = LAIc(i,j)/(TotalCT*0.01)
-                !make sure the laiv is not geater than 7.
-                if (laiv .gt. 8.) then
-                        laiv=8.
-                end if
-
                 !call CanopyRad(VPgausDis, layers, LAIc(i,j), SinZenith,       & !in
                 call CanopyRad(VPgausDis, layers, laiv, SinZenith,       & !in
                       Qbeamv, Qdiffv, Qbeamn, Qdiffn, k, Canopychar, sun_frac,& !in
