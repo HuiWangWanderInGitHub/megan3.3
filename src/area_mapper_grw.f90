@@ -13,6 +13,17 @@
    public :: area_interp2
    public :: discrete_frac
 
+   type :: cell_overlaps
+     integer :: count = 0
+     integer, allocatable :: col(:), row(:)
+     real, allocatable :: weight(:)
+   end type
+
+   type :: canopy_mapping
+     type(cell_overlaps), allocatable :: cells(:,:)
+     integer :: first(2), last(2)
+   end type
+
 !-----------------------------------------------------------
 !	module variables
 !-----------------------------------------------------------
@@ -205,15 +216,7 @@
      call handle_ncerr(nf_get_var_int(ncid, varid, source), 'Reading '//varname)
      where (source == missing_value) source = 0
      wrk_data = 0.
-     call map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, add_value)
-   contains
-     subroutine add_value(col, row, src_col, src_row, weight)
-       integer, intent(in) :: col, row, src_col, src_row
-       real, intent(in) :: weight
-       integer :: file_row
-       file_row = merge(nlat+1-src_row, src_row, flip_flag)
-       wrk_data(col,row) = wrk_data(col,row) + weight * real(source(src_col,file_row))
-     end subroutine
+     call map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, flip_flag, source=source, output=wrk_data)
    end subroutine area_interp
 
    subroutine area_interp_canopy(lon_edge, lat_edge, grid_ndx, new_grid, flip_flag, ncid, names, varids, fills, cover)
@@ -225,23 +228,19 @@
      real, intent(in) :: fills(:,:)
      real, intent(out) :: cover(:,:,:)
 
-     ! Store the overlap of each model cell with source pixels in file order.
-     type :: cell_overlaps
-       integer :: count = 0
-       integer, allocatable :: col(:), row(:)
-       real, allocatable :: weight(:)
-     end type
-     type(cell_overlaps), allocatable :: cells(:,:)
+     type(canopy_mapping) :: mapping
      real, allocatable :: field(:,:)
      integer :: lo(2), hi(2), nlon, nlat, k, col, row, p, status
 
      nlon = size(lon_edge)-1
      nlat = size(lat_edge)-1
-     allocate(cells(size(cover,1),size(cover,2)))
-     lo = [nlon,nlat]
-     hi = 0
+     allocate(mapping%cells(size(cover,1),size(cover,2)))
+     mapping%first = [nlon,nlat]
+     mapping%last = 0
      cover = 0.
-     call map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, store_overlap)
+     call map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, flip_flag, mapping=mapping)
+     lo = mapping%first
+     hi = mapping%last
      if (any(hi < lo)) return
 
      ! Read each class once, with one model-footprint-sized source field in memory.
@@ -258,9 +257,9 @@
          write(*,'(2a)') 'ctf_glb requires cover in 0..100 percent for ', trim(names(k))
          error stop 'Invalid canopy cover'
        end if
-       do row = 1,size(cells,2)
-         do col = 1,size(cells,1)
-           associate(cell => cells(col,row))
+       do row = 1,size(cover,2)
+         do col = 1,size(cover,1)
+           associate(cell => mapping%cells(col,row))
              do p = 1,cell%count
                cover(col,row,k) = cover(col,row,k) + cell%weight(p) * field(cell%col(p),cell%row(p))
              end do
@@ -268,40 +267,35 @@
          end do
        end do
      end do
-   contains
-     subroutine store_overlap(col, row, src_col, src_row, weight)
-       integer, intent(in) :: col, row, src_col, src_row
-       real, intent(in) :: weight
-       integer :: capacity, file_row, pos
-       if (weight == 0.) return
-       file_row = merge(nlat+1-src_row, src_row, flip_flag)
-       associate(cell => cells(col,row), bounds => grid_specs(grid_ndx)%model_area_type(col,row))
-         if (.not. allocated(cell%weight)) then
-           capacity = (bounds%lon_e-bounds%lon_s+1)*(bounds%lat_e-bounds%lat_s+1)
-           allocate(cell%col(capacity), cell%row(capacity), cell%weight(capacity))
-         end if
-         pos = cell%count+1
-         cell%count = pos
-         cell%col(pos) = src_col
-         cell%row(pos) = file_row
-         cell%weight(pos) = weight
-       end associate
-       lo = min(lo, [src_col,file_row])
-       hi = max(hi, [src_col,file_row])
-     end subroutine
    end subroutine area_interp_canopy
 
-   subroutine map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, add_overlap)
+   subroutine store_overlap(mapping, col, row, src_col, file_row, weight, capacity)
+     type(canopy_mapping), intent(inout) :: mapping
+     integer, intent(in) :: col, row, src_col, file_row, capacity
+     real, intent(in) :: weight
+     integer :: pos
+     if (weight == 0.) return
+     associate(cell => mapping%cells(col,row))
+       if (.not. allocated(cell%weight)) allocate(cell%col(capacity), cell%row(capacity), cell%weight(capacity))
+       pos = cell%count+1
+       cell%count = pos
+       cell%col(pos) = src_col
+       cell%row(pos) = file_row
+       cell%weight(pos) = weight
+     end associate
+     mapping%first = min(mapping%first, [src_col,file_row])
+     mapping%last = max(mapping%last, [src_col,file_row])
+   end subroutine store_overlap
+
+   subroutine map_area(lon_edge, lat_edge, nlon, nlat, grid_ndx, new_grid, flip_flag, source, output, mapping)
    integer, intent(in) :: nlon, nlat, grid_ndx
    real(8), intent(in) :: lon_edge(nlon+1), lat_edge(nlat+1)
-   logical, intent(in) :: new_grid
-   interface
-     subroutine add_overlap(col, row, src_col, src_row, weight)
-       integer, intent(in) :: col, row, src_col, src_row
-       real, intent(in) :: weight
-     end subroutine
-   end interface
-   integer :: astat, dcell_cnt, dcell_ndx
+   logical, intent(in) :: new_grid, flip_flag
+   ! A scalar field is accumulated directly. The canopy fields share a saved mapping.
+   integer, optional, intent(in) :: source(:,:)
+   real, optional, intent(inout) :: output(:,:)
+   type(canopy_mapping), optional, intent(inout) :: mapping
+   integer :: astat, dcell_cnt, dcell_ndx, file_row
    integer, allocatable :: dcell_partial_lon_ndx(:), dcell_partial_lat_ndx(:)
    real :: dcell_area
    real, allocatable :: partial_wght(:)
@@ -475,6 +469,7 @@ cross_loop : &
          lon_e = model_area_type(mlon_ndx,mlat_ndx)%lon_e
          lat_s = model_area_type(mlon_ndx,mlat_ndx)%lat_s
          lat_e = model_area_type(mlon_ndx,mlat_ndx)%lat_e
+         dcell_cnt = (lon_e-lon_s+1)*(lat_e-lat_s+1)
        endif is_new_grid
 
        dcell_ndx = 0
@@ -483,6 +478,7 @@ cross_loop : &
 !-------------------------------------------------------------
 data_lat_loop : &
        do j = lat_s,lat_e
+         file_row = merge(nlat+1-j, j, flip_flag)
          data_lat(1) = real(lat_edge(j),kind=4)
          data_lat(2) = data_lat(1)
          data_lat(3) = real(lat_edge(j+1),kind=4)
@@ -555,7 +551,11 @@ inside_mcell : &
                dcell_ndx  = dcell_ndx + 1
                dcell_area = model_area_type(mlon_ndx,mlat_ndx)%wght(dcell_ndx)
              endif
-             call add_overlap(mlon_ndx, mlat_ndx, i, j, dcell_area)
+             if (present(mapping)) then
+               call store_overlap(mapping, mlon_ndx, mlat_ndx, i, file_row, dcell_area, dcell_cnt)
+             else
+               output(mlon_ndx,mlat_ndx) = output(mlon_ndx,mlat_ndx) + dcell_area * real(source(i,file_row))
+             end if
            endif inside_mcell
          end do data_lon_loop
        end do data_lat_loop
