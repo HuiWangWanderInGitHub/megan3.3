@@ -21,9 +21,7 @@ module prep_megan
   integer, parameter :: PS = 2
   integer, parameter :: mxetype = 100
   integer, parameter :: ncantype=6, nefs=19, nldfs=4
-  ! ecotype reading
-  ! 5869 is the maximum of ecotype ID
-  integer, parameter :: max_id = 5869, ncat = 23, nveg = 4
+  integer, parameter :: ncat = 23, nveg = 4
 
   ! Variables
   integer :: ids, ide, jds, jde
@@ -778,21 +776,24 @@ contains
      !size(ecotypeid,1), size(ecotypeid,2), ncat)
    
      ! Local variables
-     integer :: lat_size, lon_size
+     integer :: lat_size, lon_size, max_id
      integer :: i, j, k, c, id, v
      real    :: frac
-     logical :: id_to_veg(0:max_id, nveg)
-     real    :: ef_table(nveg, 0:max_id, ncat)
+     logical, allocatable :: id_to_veg(:,:)
+     real, allocatable :: ef_table(:,:,:)
    
      lat_size = size(ecotypeid, 1)
      lon_size = size(ecotypeid, 2)
+     ! Ecotype numbers depend on the land-cover product and are lookup keys.
+     max_id = max(0, maxval(ecotypeid))
+     allocate(id_to_veg(0:max_id,nveg), ef_table(nveg,0:max_id,ncat))
      ! Read lookup table
      call read_lookup_table(csv_filename, id_to_veg, ef_table, max_id, ncat, nveg)
    
      ! Initialize output
      EF_grid = 0.0
   
-     print*,maxval(ecotypeid)
+     print '(a,i0)', 'Maximum ecotype ID on the model grid: ', max_id
      ! Compute EF values
      do i = 1, lat_size
        do j = 1, lon_size

@@ -26,7 +26,7 @@ def coordinates(nc, lon, lat):
         var[:] = values
 
 
-def write_inputs(root, descending):
+def write_inputs(root, descending, ecotype_id):
     with Dataset(str(root / 'wrf.nc'), 'w') as nc:
         nc.createDimension('west_east', 3)
         nc.createDimension('south_north', 3)
@@ -51,13 +51,13 @@ def write_inputs(root, descending):
             var[:] = fields[k, order, :]
     with Dataset(str(root / 'ancillary.nc'), 'w') as nc:
         coordinates(nc, LON, LAT[order])
-        for name, value in [('ecotype', 1), ('lai01', 30)]:
+        for name, value in [('ecotype', ecotype_id), ('lai01', 30)]:
             var = nc.createVariable(name, 'i2', ('lat', 'lon'))
             var.missing_value = np.int16(-999)
             var[:] = value
     with (root / 'ef.csv').open('w') as out:
         for i, growth_form in enumerate(('Crop', 'Herb', 'Shrub', 'Tree'), 1):
-            row = [growth_form, 1] + [i] * 19 + [i / 10] * 4
+            row = [growth_form, ecotype_id] + [i] * 19 + [i / 10] * 4
             out.write(','.join(map(str, row)) + '\n')
     return fields
 
@@ -100,8 +100,8 @@ x0=1, y0=1, ncolsin=3, nrowsin=3
 
 
 def exercise(exe, root):
-    for descending in (True, False):
-        expected = expected_ctf(write_inputs(root, descending))
+    for descending, ecotype_id in ((True, 6999), (False, 1)):
+        expected = expected_ctf(write_inputs(root, descending, ecotype_id))
         run_prep(exe, root)
         with Dataset(str(root / 'static.nc')) as nc:
             nc.set_auto_mask(False)
@@ -142,7 +142,7 @@ def exercise(exe, root):
         nc.renameVariable('NEEDTR', 'other')
     run_prep(exe, root, error='ctf_glb: NEEDTR')
     print('Passed six canopy layers, total tree cover, EF/LDF weights, missing and bare cells, '
-          f'both latitude orders, and a {window[1]} x {window[2]} window of the full-size CCI grid.')
+          f'ecotype IDs 1 and 6999, both latitude orders, and a {window[1]} x {window[2]} window of the full-size CCI grid.')
 
 
 if __name__ == '__main__':
