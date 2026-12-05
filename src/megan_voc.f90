@@ -30,7 +30,7 @@ subroutine megan_voc (yyyy,ddd,hh,                         & !year,julian day,ho
              temp,rad,wind,pres,qv,                        & !air temperature [ºK], Photosynt. Phton Flx Dnsty [W m-2], Wind spd. [m/s], Press [Pa], Humdty [m3/m3]
              laip, laic,                                   &
              ctf, efmaps, ldf_in,                          & !lai,emis factors, light emis factors
-             tmp_max, tmp_min, wind_max, tmp_avg, ppfd_avg, & !meteo daily
+             tmp_max, tmp_min, wind_max, tmp_avg, ppfd_avg, tmp_240, lai_days, &
              non_dimgarma,flower_flag,litter_flag) !emis                           ) !out: Emision values
 
     implicit none
@@ -38,7 +38,8 @@ subroutine megan_voc (yyyy,ddd,hh,                         & !year,julian day,ho
     integer, intent(in)                           :: yyyy, ddd, hh           ! year, jday, hour
     integer, intent(in)                           :: ncols, nrows!, layers    !dims x,y
     real,    intent(in), dimension(ncols,nrows)   :: lat, long, temp, rad, wind, pres, qv, laip,laic
-    real,    intent(in), dimension(ncols,nrows)   :: tmp_avg,ppfd_avg,tmp_min,tmp_max,wind_max
+    real,    intent(in), dimension(ncols,nrows)   :: tmp_avg,ppfd_avg,tmp_min,tmp_max,wind_max,tmp_240
+    integer, intent(in) :: lai_days
 
     real,    intent(in)     :: ctf(ncols,nrows,nrtyp) !canopy type factor array
     real,    intent(in)     :: efmaps(ncols,nrows,19) !only 19
@@ -248,7 +249,7 @@ subroutine megan_voc (yyyy,ddd,hh,                         & !year,julian day,ho
             ENDIF
 
             ! EA response to leaf age 
-            gamla = gamma_age(s, laip(i,j), laic(i,j), tmp_avg(i,j))
+            gamla = gamma_age(s, laip(i,j), laic(i,j), tmp_avg(i,j), real(lai_days))
             ! EA response to air quality
             IF ( GAMAQ_YN ) THEN; GAMAQ=GAMMA_AQ(S, AQI_default)   ; ELSE; GAMAQ = 1.0; ENDIF
             ! EA response to high temperature
@@ -261,9 +262,9 @@ subroutine megan_voc (yyyy,ddd,hh,                         & !year,julian day,ho
             SUM1 = 0.0
             SUM2 = 0.0
             do k = 1, layers
-              Ea1L = CDEA(K) *                                                                       &
-                     GAMTLD(SunT(k),tmp_avg(i,j),S) * GAMP(SunP(k), ppfd_avg(i,j)) *        SunF(k) + &
-                     GAMTLD(ShaT(k),tmp_avg(i,j),S) * GAMP(ShaP(k), ppfd_avg(i,j)) * (1.0 - SunF(k) )  
+              Ea1L = CDEA(k) * ( &
+                     GAMTLD(SunT(k),tmp_avg(i,j),tmp_240(i,j),s) * GAMP(SunP(k),ppfd_avg(i,j)) * SunF(k) + &
+                     GAMTLD(ShaT(k),tmp_avg(i,j),tmp_240(i,j),s) * GAMP(ShaP(k),ppfd_avg(i,j)) * (1.0-SunF(k)))
               SUM1 = SUM1 + Ea1L * VPGWT(K)
 
               Ea2L = GAMTLI(SunT(k),S) * SunF(k) + GAMTLI(ShaT(k),S) * (1.0-SunF(k))
@@ -408,13 +409,12 @@ contains
     !----------------------------------------------------------------
     ! EA Temperature response (light dependent emission)
     !----------------------------------------------------------------
-    FUNCTION GAMTLD(T1,T24,S)
+    FUNCTION GAMTLD(T1,T24,T240,S)
         IMPLICIT NONE
         REAL,PARAMETER :: Ct2 = 230
-        INTEGER        :: S
-        REAL           :: T1,T24,T240,Topt, X, Eopt, GAMTLD
-
-        T240 = T24
+        INTEGER, INTENT(IN) :: S
+        REAL, INTENT(IN) :: T1,T24,T240
+        REAL :: Topt, X, Eopt, GAMTLD
 
         IF (T1 < 260.0) THEN
             GAMTLD = 0.0
@@ -551,24 +551,17 @@ contains
     !----------------------------------------------------------------
     ! EA response to leaf age
     !----------------------------------------------------------------
-    function gamma_age(s, laip, laic, tt) result(gamla)
+    function gamma_age(s, laip, laic, tt, tstlen) result(gamla)
 
         IMPLICIT NONE
         ! input
         INTEGER,INTENT(IN):: S
-        REAL,INTENT(IN)   :: Tt, LAIp, LAIc
+        REAL,INTENT(IN)   :: Tt, LAIp, LAIc, TSTLEN
         ! output
         REAL              :: GAMLA
 
         REAL :: Fnew, Fgro, Fmat, Fold
         REAL :: ti,tm
-        REAL       :: TSTLEN  
-        !Time step of LAI data
-        !if (USE_MEGAN_LAI) THEN
-          TSTLEN = 8.0 ! 8 daily from MEGAN file
-        !else
-        !  TSTLEN = 1.0 ! 1 Daily from soilout/metcro
-        !end if
 
         !---------------------------------------------------
         ! local parameter arrays

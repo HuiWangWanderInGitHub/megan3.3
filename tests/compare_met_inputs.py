@@ -86,19 +86,20 @@ def prep_files(root, window):
                 variable(nc, 'LAI', 'time ' + xy, 3.)
 
 
-def run(exe, root, mode, expected_error=None, options='', window_group=SUBDOMAIN, output_dir=None):
+def run(exe, root, mode, expected_error=None, options='', window_group=SUBDOMAIN, output_dir=None,
+        start='2020-02-28 00:00:00', nlai=12):
     output_dir = output_dir or mode
     (root / output_dir).mkdir(exist_ok=True)
     config = """met_files='wrf_<date>'""" if mode == 'wrf' else """
 met_format='MCIP', met_files='METCRO2D_<YYYYMMDD>', mcip_met3d_files='METCRO3D',
 mcip_grid_file='GRIDCRO2D'"""
     namelist = f"""&megan_nl
-start_date='2020-02-28 00:00:00', end_date='2020-03-01 00:00:00',
+start_date='{start}', end_date='2020-03-01 00:00:00',
 {config}, static_file='static.nc', dynamic_file='dynamic.nc', mechanism='CB05',
 output_format='NETCDF', output_dir='{output_dir}', {options}
 /
 &prep_megan_nl
-nlai='12'
+nlai='{nlai}'
 /
 {window_group}"""
     result = subprocess.run([exe], cwd=root, input=namelist, text=True,
@@ -107,10 +108,11 @@ nlai='12'
         assert result.returncode and expected_error in result.stdout, result.stdout[-2000:]
     else:
         assert result.returncode == 0, result.stdout[-2000:]
+    return result.stdout
 
 
-def compare_outputs(left, right, window):
-    for date in ('2020-02-28', '2020-02-29'):
+def compare_outputs(left, right, window, dates=('2020-02-28', '2020-02-29')):
+    for date in dates:
         for group in ('CB05', 'MEGAN_Group'):
             name = f'emis_bio_{date}_{group}.nc'
             with netcdf_file(left / name, mmap=False) as ref, netcdf_file(right / name, mmap=False) as result:
@@ -158,6 +160,11 @@ def exercise(exe, root):
     run(exe, root, 'wrf')
     run(exe, root, 'mcip')
     compare_outputs(root / 'wrf', root / 'mcip', WINDOW)
+    for mode in ('wrf', 'mcip'):
+        log = run(exe, root, mode, start='2020-02-29 00:00:00', output_dir=mode+'_restart')
+        assert 'Meteorological history: 24 consecutive hours' in log
+        compare_outputs(root / mode, root / (mode+'_restart'), WINDOW, dates=('2020-02-29',))
+    run(exe, root, 'mcip', 'nlai differs from the LAI record count', nlai=36)
     # An older file exposes the same temperature under its 1.5 m name.
     run(exe, root, 'mcip', options="mcip_temp_var='TEMP1P5'")
     with netcdf_file(root / 'METCRO3D', 'a') as nc:

@@ -45,7 +45,7 @@
    ndep_glb='input/soil_nitro.nc',
    fert_glb='input/soil_fert.nc',
 
-   GtEcoEF="GtEFbyEcotype_250205.csv",    !Emission factor of each GT grouped by Ecotype
+   GtEcoEF='../db/GtEFbyEcotype_growthform_250925.csv', ! four-growth-form EF and LDF
 /
 
 ! WRF requires this group. For a full MCIP run, omit the entire group below.

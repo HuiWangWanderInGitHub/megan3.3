@@ -6,7 +6,7 @@ module mcip_input
    implicit none
    private
    public :: mcip_grid, mcip_stream, read_mcip_grid, read_mcip_hour, close_stream
-   public :: read_mcip_grid_size
+   public :: read_mcip_grid_size, surface_record, read_surface_fields
 
    type mcip_grid
       integer :: nx, ny, projection
@@ -207,17 +207,39 @@ contains
       end do
    end subroutine
 
-   integer function hour_record(stream, jdate, jtime) result(record)
+   integer function hour_record(stream, jdate, jtime, required) result(record)
       type(mcip_stream), intent(in) :: stream
       integer, intent(in) :: jdate, jtime
+      logical, intent(in) :: required
       logical :: matches(size(stream%flags,2))
       matches = stream%flags(1,:) == jdate .and. stream%flags(2,:) == jtime
+      record = findloc(matches,.true.,dim=1)
+      if (record == 0 .and. .not.required) return
       if (count(matches) /= 1) then
          write(*,*) stream%path,' expected one TFLAG for ',jdate,jtime,' found ',count(matches)
          error stop 1
       end if
-      record = findloc(matches,.true.,dim=1)
    end function
+
+   integer function surface_record(stream, path, grid, jdate, jtime, required) result(record)
+      type(mcip_stream), intent(inout) :: stream
+      character(*), intent(in) :: path
+      type(mcip_grid), intent(in) :: grid
+      integer, intent(in) :: jdate, jtime
+      logical, intent(in) :: required
+      call open_stream(stream,path,grid)
+      record = hour_record(stream,jdate,jtime,required)
+   end function
+
+   subroutine read_surface_fields(stream, record, temp_name, x0, y0, temp, radiation, wind)
+      type(mcip_stream), intent(in) :: stream
+      integer, intent(in) :: record, x0, y0
+      character(*), intent(in) :: temp_name
+      real, intent(out) :: temp(:,:), radiation(:,:), wind(:,:)
+      call read_field(stream%ncid,stream%path,temp_name,x0,y0,record,temp,'|k|degk|kelvin|')
+      call read_field(stream%ncid,stream%path,'RGRND',x0,y0,record,radiation,'|w/m2|wm-2|watts/m2|watt/m2|')
+      call read_field(stream%ncid,stream%path,'WSPD10',x0,y0,record,wind,'|m/s|ms-1|m/sec|msec-1|')
+   end subroutine
 
    subroutine read_mcip_hour(surface, layers, file2d, file3d, temp_name, grid, x0, y0, jdate, jtime, &
                              temp, radiation, wind, pressure, humidity)
@@ -227,13 +249,10 @@ contains
       integer, intent(in) :: x0, y0, jdate, jtime
       real, intent(out) :: temp(:,:), radiation(:,:), wind(:,:), pressure(:,:), humidity(:,:)
       integer :: s, l
-      call open_stream(surface,file2d,grid)
+      s = surface_record(surface,file2d,grid,jdate,jtime,.true.)
       call open_stream(layers,file3d,grid)
-      s = hour_record(surface,jdate,jtime)
-      l = hour_record(layers,jdate,jtime)
-      call read_field(surface%ncid,file2d,temp_name,x0,y0,s,temp,'|k|degk|kelvin|')
-      call read_field(surface%ncid,file2d,'RGRND',x0,y0,s,radiation,'|w/m2|wm-2|watts/m2|watt/m2|')
-      call read_field(surface%ncid,file2d,'WSPD10',x0,y0,s,wind,'|m/s|ms-1|m/sec|msec-1|')
+      l = hour_record(layers,jdate,jtime,.true.)
+      call read_surface_fields(surface,s,temp_name,x0,y0,temp,radiation,wind)
       call read_field(layers%ncid,file3d,'PRES',x0,y0,l,pressure,'|pa|pascal|pascals|')
       call read_field(layers%ncid,file3d,'QV',x0,y0,l,humidity,'|kg/kg|kgkg-1|')
    end subroutine

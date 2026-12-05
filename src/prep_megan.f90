@@ -189,7 +189,7 @@ contains
       VCF = sum(CTF(:,:,4:7),dim=3)
       ! Bare and water cells have zero weights for all four growth forms.
       where (VCF == 0.) VCF = 1.
-      do i=1,ncat
+      do i=1,nefs
         ef_growthform(:,:,i,4) = ef_growthform(:,:,i,4)*CTF(:,:,7)/VCF ! Tree
         ef_growthform(:,:,i,3) = ef_growthform(:,:,i,3)*CTF(:,:,4)/VCF ! Shrub
         ef_growthform(:,:,i,2) = ef_growthform(:,:,i,2)*CTF(:,:,5)/VCF ! Herb
@@ -197,7 +197,13 @@ contains
       end do
 
       ef_grid(:,:,:) = sum(ef_growthform(:,:,1:nefs,:),dim=4) 
-      ldf_grid(:,:,:) = sum(ef_growthform(:,:,(nefs+1):(nefs+nldfs),:),dim=4) 
+      ! Mix the light-dependent emission potential for MT groups 3 through 6.
+      ldf_grid = 0.
+      do i=1,nldfs
+        where (ef_grid(:,:,i+2) > 0.)
+          ldf_grid(:,:,i) = sum(ef_growthform(:,:,i+2,:) * ef_growthform(:,:,nefs+i,:),dim=3) / ef_grid(:,:,i+2)
+        end where
+      end do
 
       call write_3d_var(outfile,"EFS" ,ef_grid,idxs,nefs )
       call write_3d_var(outfile,"LDF" ,ldf_grid,idxs,nldfs )
@@ -261,7 +267,7 @@ contains
       character(len=*), intent(in) :: out_dyn_file
       
       !local variable 
-      character(len=2):: kk
+      character(len=3):: kk
       character(len=3):: kkk
       integer :: k
  
@@ -276,7 +282,7 @@ contains
       print '(A,1X,I0)', "Number of LAI records is ", nlai
       do k=1,nlai
           write(kk,'(I0.2)') k
-          call interpolate_area(laiv_file,"lai"//kk  ,ide,jde, laiv(:,:,k))
+          call interpolate_area(laiv_file,"lai"//trim(kk),ide,jde, laiv(:,:,k))
       end do
       laiv = laiv*lai_scale_factor
       where ( laiv < 0.0 )
@@ -292,7 +298,7 @@ contains
          do k=1,12
              write(kk,'(I0.2)') k
              !NDEP(:,:,k)  = interpolate(p,g,nitro_file, varname="nitro"//kk, method="bilinear")
-             call interpolate_area(nitro_file,"nitro"//kk  ,ide,jde, ndep(:,:,k))
+             call interpolate_area(nitro_file,"nitro"//trim(kk),ide,jde, ndep(:,:,k))
          enddo
          where (ndep < 0.0 )
             ndep=0.0
@@ -789,6 +795,9 @@ contains
      allocate(id_to_veg(0:max_id,nveg), ef_table(nveg,0:max_id,ncat))
      ! Read lookup table
      call read_lookup_table(csv_filename, id_to_veg, ef_table, max_id, ncat, nveg)
+     do c=1,nldfs
+       ef_table(:,:,nefs+c) = ef_table(:,:,nefs+c) * ef_table(:,:,c+2)
+     end do
    
      ! Initialize output
      EF_grid = 0.0
@@ -813,6 +822,14 @@ contains
        end do !lon_size
      end do !lat_size
    
+     ! Convert the area-weighted light-dependent EF back to a fraction.
+     do c=1,nldfs
+       where (EF_grid(:,:,c+2,:) > 0.)
+         EF_grid(:,:,nefs+c,:) = EF_grid(:,:,nefs+c,:) / EF_grid(:,:,c+2,:)
+       elsewhere
+         EF_grid(:,:,nefs+c,:) = 0.
+       end where
+     end do
    end subroutine compute_ef_grid
 
    subroutine read_lookup_table(filename, id_to_veg, ef_table, max_id, ncat, nveg)

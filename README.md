@@ -121,6 +121,8 @@ This full-domain example runs one day using existing PREP files with 12 LAI reco
 
 Both meteorology templates accept `<date>` (YYYY-MM-DD), `<YYYYMMDD>`, and `<time>` (HH:00:00). A literal filename can hold multiple days. The driver looks up the requested UTC hour in each file's I/O API `TFLAG` independently, including at midnight. Supply the file for the calendar date of each requested hour when using a daily template.
 
+For both WRF and MCIP, the VOC driver uses the preceding 24 hours of surface air temperature, PPFD and wind and an independent 240-hour mean air temperature. Before the first emission hour it reads up to ten days of consecutive surface records available through `met_files`. The log reports the number found. When coverage is shorter, each average uses its available hours. The first hour uses its current forcing if there is no history. Provide ten preceding days to reproduce the history of a continuous run. MCIP needs only METCRO2D for these preceding hours.
+
 | Model input | MCIP field | Units |
 |---|---|---|
 | Latitude and longitude | GRIDCRO2D `LAT`, `LON` | degrees |
@@ -142,7 +144,7 @@ Vegetation and LAI inputs:
 
 | Option | Description |
 |---|---|
-| `nlai` | Number of LAI records in the LAI input file |
+| `nlai` | Number of annual LAI records. Determines the calendar and the leaf-age interval. Must match the LAI dimension in the PREP dynamic file. |
 | `lai_scale_factor` | Scale factor applied to LAI |
 | `eco_glb` | Ecotype dataset |
 | `ctf_glb` | Annual ESA CCI NetCDF file with six canopy covers, e.g. `ESACCI_GF_1km_2020.nc` |
@@ -151,7 +153,28 @@ Vegetation and LAI inputs:
 
 Set `ctf_glb` to the canopy file for the desired year and remove `grf_glb` from older namelists. Each field contains unpacked percentages of the whole grid cell on `(lat, lon)`. PREP accepts either latitude order and gives declared missing pixels zero cover in the area-weighted sum. Partly vegetated cells retain their uncovered area.
 
-PREP opens the canopy file once and reads each field over the source window covered by the model grid. The static file stores six fractions in MEGAN order, `NEEDTR`, `TROPBE`, `BROADTR`, `SHRUB`, `GRASS`, and `CROP`. Layer 7 stores total tree cover, the sum of layers 1–3. PREP uses that subtotal once when weighting the tree emission factors and light-dependent fractions. Bare cells have zero integrated factors. The `CTF` variable records the canopy input path in its `source_file` attribute.
+PREP opens the canopy file once and reads each field over the source window covered by the model grid. The static file stores six fractions in MEGAN order, `NEEDTR`, `TROPBE`, `BROADTR`, `SHRUB`, `GRASS`, and `CROP`. Layer 7 stores total tree cover, the sum of layers 1–3. PREP weights ecotypes by their projected overlap area. Growth-form shares on vegetated ground weight the emission factors. For each of the four monoterpene groups the mixed light-dependent fraction is Σ(share × EF × LDF) / Σ(share × EF) at each aggregation level, with zero assigned when the group EF is zero. Bare cells have zero integrated factors. The `CTF` variable records the canopy input path in its `source_file` attribute.
+
+For `nlai='36'` each calendar month has three records covering days 1–10, 11–20 and 21 through month end. June 10 uses record 16 and June 20 uses record 17. The final February period has eight or nine days. The leaf-age calculation uses the selected period's length. The driver wraps the previous LAI record across January 1.
+
+| Other `nlai` values | LAI periods |
+|---|---|
+| 1, 2, 3, 4, 6, 12 | One or more whole calendar months per record |
+| 24 | Days 1–15 and 16 through month end |
+| 23 or 46 | 16-day or 8-day blocks from January 1, with a shorter final block |
+| 365 or 366 | Daily climatology. A 365-record file repeats February 28 on leap day. A 366-record file skips its leap-day record in ordinary years. |
+| Other counts from 1 through 366 | Consecutive blocks distributed evenly over the actual year |
+
+The source LAI variables are named `lai01`, `lai02`, …, `lai100`, etc. PREP applies `lai_scale_factor` once.
+
+The example namelist uses the updated four-growth-form lookup in `db/GtEFbyEcotype_growthform_250925.csv`. For another release, rebuild its lookup from its own species and composition files. The builder collapses numerical duplicates for the same species ID and reports conflicting records. Run this example from `db/` with an existing output directory.
+
+```sh
+python calc_GtEFbyET_new.py --species EF_input_250205/EFv250523.csv \
+  --composition-dir EF_input_250205 --output /path/to/run/GtEFbyEcotype_growthform_250523_corrected.csv
+```
+
+Set `GtEcoEF` to the new table and regenerate the PREP static file to use the revised ecotype and LDF weights. Previously prepared static files contain the weights used when they were created.
 
 When switching canopy files, select new `static_file` and `dynamic_file` output names and run PREP once. PREP writes both files. Set `prep_megan_flag=.false.` for the subsequent emissions run. LAI comes from `lai_glb`.
 
@@ -220,7 +243,7 @@ python tests/compare_met_inputs.py exe/megan_v3.3.exe
 
 The test generates two days of synthetic meteorology spanning a leap day. It compares hourly emissions for equivalent WRF and MCIP subdomains, compares automatic and explicit MCIP full-domain runs, and checks errors for inconsistent grids, invalid windows, missing records, and incompatible units.
 
-To check canopy preprocessing with NumPy and netCDF4, run `python tests/check_canopy_input.py exe/megan_v3.3.exe`. The test checks all seven static CTF layers and growth-form weighting against independent cell overlaps.
+To check canopy preprocessing with NumPy and netCDF4, run `python tests/check_canopy_input.py exe/megan_v3.3.exe`. The test checks all seven static CTF layers, ecotype overlap areas, zero emitters and EF-weighted LDFs. Run `python tests/check_ef_lookup.py` to exercise the species lookup builder (pandas and NumPy). After building the model, run `make -C src check-response` to check the LAI calendar, rolling windows and VOC response.
 
 ## Development Status
 

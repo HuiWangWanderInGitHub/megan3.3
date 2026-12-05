@@ -58,6 +58,7 @@ OBJS = constants_module.o \
        bio_types.o \
        area_mapper_grw.o \
        datetime_module.o \
+       megan_time.o \
        mcip_input.o \
        prep_megan.o \
        megan_voc.o \
@@ -108,12 +109,18 @@ $(EXE): $(OBJS)
 ioapi_output.o: | check-ioapi
 area_mapper_grw.o: constants_module.o misc_definitions_module.o bio_types.o
 prep_megan.o: area_mapper_grw.o mcip_input.o
-megan_driver.o: ioapi_output.o prep_megan.o megan_voc.o datetime_module.o mcip_input.o
+megan_time.o: datetime_module.o
+megan_driver.o: ioapi_output.o prep_megan.o megan_voc.o megan_time.o mcip_input.o
 
 #============================================================
 # Utility targets
 #============================================================
 .PHONY: print-config
+.PHONY: check-response
+check-response: datetime_module.o megan_time.o megan_voc.o
+	$(FC) $(FCFLAGS) $(INC) ../tests/check_response_time.f90 $^ $(LIBS) -o ../exe/check_response_time
+	../exe/check_response_time
+
 print-config:
 	@echo "FC          = $(FC)"
 	@echo "NETCDF_INC  = $(NETCDF_INC)"

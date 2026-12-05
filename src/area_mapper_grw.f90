@@ -619,21 +619,18 @@ inside_mcell : &
 !-------------------------------------------------------------
    integer :: astat
    integer :: dcell_cnt
-   integer :: dcell_cnt1
    integer :: varid
    integer :: dcell_ndx
    integer :: ietype
-   integer :: mxetype = 100
    integer :: wrkid_ntypes
    !integer(2), allocatable :: megan_data(:,:)
    integer, allocatable :: megan_data(:,:)
    integer, allocatable :: megan_data_org(:,:)
    integer, allocatable :: dcell_partial_lon_ndx(:)
    integer, allocatable :: dcell_partial_lat_ndx(:)
-   integer, allocatable :: wrkid(:)
-   integer, allocatable :: wrkid_cnt(:)
+   integer :: wrkid(size(wrk_data,3))
+   real(8) :: wrkid_area(size(wrk_data,3))
    real    :: dcell_area
-   real    :: wrk_sum
    real, allocatable    :: partial_wght(:)
    logical :: dcell_outside_mcell
    logical :: typefound
@@ -847,21 +844,12 @@ cross_loop : &
        endif is_new_grid
 
        dcell_ndx = 0
-       wrk_sum   = 0.
-       if (allocated(wrkid)) deallocate(wrkid)
-       if (allocated(wrkid_cnt)) deallocate(wrkid_cnt)
-       allocate(wrkid(mxetype),wrkid_cnt(mxetype),stat=astat)
-       if( astat /= 0 ) then
-         write(*,*) 'discrete_frac; failed to allocate wrkid = ',astat
-         stop
-       endif
 !!!    initialize 1-D variables before reading in data cells for this model grid
 !!!    cell
        wrkid(:) = 0
-       wrkid_cnt(:) = 0
+       wrkid_area(:) = 0.
        wrkid_ntypes = 0
 
-       dcell_cnt1 = 0
 !-------------------------------------------------------------
 !  loop over data cells
 !-------------------------------------------------------------
@@ -939,23 +927,24 @@ inside_mcell : &
                dcell_ndx  = dcell_ndx + 1
                dcell_area = model_area_type(mlon_ndx,mlat_ndx)%wght(dcell_ndx)
              endif
-             dcell_cnt1 = dcell_cnt1 + 1
+             if (dcell_area <= 0.) cycle data_lon_loop
 !!!
-!!!          Store ecotype IDs and count # of grid cells for each one separately
+!!!          Sum the intersected area for each ecotype.
 !!!
              typefound = .false.
-             do ietype = 1,mxetype
+             do ietype = 1,wrkid_ntypes
                if (megan_data(i,j) == wrkid(ietype)) then
-                  wrkid_cnt(ietype) = wrkid_cnt(ietype) + 1
+                  wrkid_area(ietype) = wrkid_area(ietype) + dcell_area
                   typefound = .true.
                   exit
                endif
              end do
 !!!          If new ecotype, fill next array index
              if (.not. typefound) then
+               if (wrkid_ntypes == size(wrkid)) error stop 'Too many ecotypes in a model cell'
                wrkid_ntypes = wrkid_ntypes + 1
                wrkid(wrkid_ntypes) = megan_data(i,j)
-               wrkid_cnt(wrkid_ntypes) = 1
+               wrkid_area(wrkid_ntypes) = dcell_area
              endif
            endif inside_mcell
          end do data_lon_loop
@@ -963,8 +952,10 @@ inside_mcell : &
 !!!
 !!!    Store ecotype fractions and ecotypeIDs for each model grid cell
 !!!
-       wrk_data(mlon_ndx,mlat_ndx,1:mxetype,1) = wrkid(:)
-       wrk_data(mlon_ndx,mlat_ndx,1:mxetype,2) = real(wrkid_cnt(:))/real(dcell_cnt1)
+       wrk_data(mlon_ndx,mlat_ndx,:,1) = wrkid
+       ! A model cell has unit area in projected grid coordinates. Uncovered
+       ! area contributes zero, including at the edge of a regional source.
+       wrk_data(mlon_ndx,mlat_ndx,:,2) = wrkid_area / max(1.d0, sum(wrkid_area))
        if( new_grid .and. dcell_ndx > 0 ) then
          model_area_type(mlon_ndx,mlat_ndx)%partial_dcell_cnt = dcell_ndx
          allocate( model_area_type(mlon_ndx,mlat_ndx)%dcell_lon_ndx(dcell_ndx), &

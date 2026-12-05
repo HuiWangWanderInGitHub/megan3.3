@@ -51,14 +51,18 @@ def write_inputs(root, descending, ecotype_id):
             var[:] = fields[k, order, :]
     with Dataset(str(root / 'ancillary.nc'), 'w') as nc:
         coordinates(nc, LON, LAT[order])
-        for name, value in [('ecotype', ecotype_id), ('lai01', 30)]:
+        ecotypes = np.where(x > .08, 0, ecotype_id)
+        for name, value in [('ecotype', ecotypes[order]), ('lai01', 30)]:
             var = nc.createVariable(name, 'i2', ('lat', 'lon'))
             var.missing_value = np.int16(-999)
             var[:] = value
     with (root / 'ef.csv').open('w') as out:
         for i, growth_form in enumerate(('Crop', 'Herb', 'Shrub', 'Tree'), 1):
-            row = [growth_form, ecotype_id] + [i] * 19 + [i / 10] * 4
-            out.write(','.join(map(str, row)) + '\n')
+            for code, ef, ldf in ((ecotype_id, i, i/10), (0, 2*i, .8)):
+                rates = [ef] * 19
+                rates[5] = 0  # zero emission for group 6 throughout the domain
+                row = [growth_form, code, *rates, ldf, ldf, ldf, ldf]
+                out.write(','.join(map(str, row)) + '\n')
     return fields
 
 
@@ -112,9 +116,18 @@ def exercise(exe, root):
             vegetation = expected[:6].sum(axis=0)
             weighted = 4 * expected[6] + 3 * expected[3] + 2 * expected[4] + expected[5]
             factor = np.divide(weighted, vegetation, out=np.zeros_like(weighted), where=vegetation > 0.)
-            for name, values in [('EFS', factor), ('LDF', factor / 10)]:
-                actual = nc[name][:]
-                np.testing.assert_allclose(actual, np.broadcast_to(values, actual.shape), atol=2e-4, rtol=0)
+            mask = np.broadcast_to(LON-LON0 > .08, (6,len(LAT),len(LON)))
+            eco = expected_ctf(100*mask)[0]
+            ef = factor * (1+eco)
+            rates = np.broadcast_to(ef, nc['EFS'].shape).copy()
+            rates[5] = 0
+            np.testing.assert_allclose(nc['EFS'][:], rates, atol=3e-4, rtol=0)
+            numerator = sum(cover*i*((1-eco)*i/10+2*eco*.8)
+                            for i, cover in enumerate([expected[5],expected[4],expected[3],expected[6]], 1))
+            mixed = np.divide(numerator, weighted*(1+eco), out=np.zeros_like(weighted), where=weighted > 0)
+            expected_ldf = np.broadcast_to(mixed, nc['LDF'].shape).copy()
+            expected_ldf[3] = 0
+            np.testing.assert_allclose(nc['LDF'][:], expected_ldf, atol=2e-4, rtol=0)
         with Dataset(str(root / 'dynamic.nc')) as nc:
             nc.set_auto_mask(False)
             np.testing.assert_allclose(nc['LAI'][:], 3., atol=2e-4, rtol=0)
