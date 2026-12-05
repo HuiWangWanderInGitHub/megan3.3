@@ -2,7 +2,8 @@
 
 Run each mechanism with write_megan_group=.true. and both output formats. Supply
 the directory containing MECHANISM/{NETCDF,IOAPI}/emis_bio_*.nc and the ISO date.
-An optional --baseline has the same layout for the original seven mechanisms.
+An optional --baseline has the same layout. For changed conversion tables, pass
+the earlier src/INCLDIR with --baseline-tables and select the mechanisms to compare.
 Requires NumPy and netCDF4.
 """
 import argparse
@@ -46,8 +47,8 @@ def rows(tables, field):
     return [records[i] for i in range(1, len(records) + 1)]
 
 
-def group_speciation():
-    data = read_tables(TABLES / "SPC_NOCONVER.EXT")
+def group_speciation(directory=TABLES):
+    data = read_tables(directory / "SPC_NOCONVER.EXT")
     groups = [name for name, in rows(data, "MGN_SPC")]
     compounds = [name for name, mw in rows(data, "SPCA_SPC")]
     shares = np.zeros((len(compounds), len(groups)))
@@ -62,11 +63,11 @@ def group_speciation():
     return groups, compounds, shares
 
 
-def mechanism_matrix(mechanism, compounds, shares):
+def mechanism_matrix(mechanism, compounds, shares, directory=TABLES, *, check_names=True):
     stem = "CB6_AE7" if mechanism == "CB6_ae7" else mechanism
-    species = [name for name, mw in rows(read_tables(TABLES / f"SPC_{stem}.EXT"), "MECH_SPC")]
+    species = [name for name, mw in rows(read_tables(directory / f"SPC_{stem}.EXT"), "MECH_SPC")]
     assert len(set(species)) == len(species)
-    data = read_tables(TABLES / f"MAP_CV2{stem}.EXT")
+    data = read_tables(directory / f"MAP_CV2{stem}.EXT")
     sources = rows(data, "SPMH_NAM")
     targets = rows(data, "MECH_NAM")
     factors = rows(data, "CONV_FAC")
@@ -77,7 +78,7 @@ def mechanism_matrix(mechanism, compounds, shares):
         if dst == 999:
             continue
         assert 1 <= src <= len(compounds) and 1 <= dst <= len(species)
-        if mechanism not in LEGACY:
+        if check_names:
             assert source == compounds[src - 1] and target == species[dst - 1], (mechanism, source, target)
         matrix[dst - 1, src - 1] += float(factor)
     return species, matrix @ shares
@@ -119,11 +120,34 @@ def read_fields(path, names, day, *, ioapi=False, groups=False):
         return np.stack(fields)
 
 
-def verify_day(root, baseline, day):
+def write_species_changes(mech, species, current, previous, changes):
+    for name, after, before in zip(species, current, previous):
+        difference = after.astype("f8") - before
+        before_mol = before.sum(dtype="f8") * 3600
+        after_mol = after.sum(dtype="f8") * 3600
+        change_mol = difference.sum() * 3600
+        changes.writerow((mech, name, f"{before_mol:.12g}", f"{after_mol:.12g}", f"{change_mol:.12g}",
+                          f"{100 * change_mol / before_mol:.9g}" if before_mol else "",
+                          np.count_nonzero(difference), f"{np.abs(difference).max():.9g}"))
+
+
+def check_reference_grid_and_groups(path, current_group_file, group_name, groups, day, flux):
+    with Dataset(current_group_file) as current, Dataset(path / "NETCDF" / group_name) as previous:
+        for coord in ("lat", "lon", "cell_area"):
+            identical_fields(values(current[coord]), values(previous[coord]), f"reference {coord}")
+    for fmt in ("NETCDF", "IOAPI"):
+        old_flux = read_fields(path / fmt / group_name, groups, day, groups=True)
+        identical_fields(flux, old_flux, f"reference {fmt} groups")
+
+
+def verify_day(root, baseline, day, mechanisms=MECHANISMS, baseline_tables=None, changes=None):
     groups, compounds, shares = group_speciation()
+    if baseline_tables:
+        old_groups, old_compounds, old_shares = group_speciation(baseline_tables)
+        assert old_groups == groups, "Reference MEGAN emission groups differ"
     stem = f"emis_bio_{day}"
     group_name = f"{stem}_MEGAN_Group.nc"
-    first = root / "CB05" / "NETCDF" / group_name
+    first = root / mechanisms[0] / "NETCDF" / group_name
     with Dataset(first) as nc:
         area = values(nc["cell_area"]).astype("f8")
         assert nc["cell_area"].units == "m2" and (area > 0).all()
@@ -132,7 +156,10 @@ def verify_day(root, baseline, day):
     writer = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
     writer.writerow(("mechanism", "species", "positive_species", "hours", "rows", "cols",
                      "max_abs_mol_s", "max_relative", "baseline_bitwise"))
-    for mech in MECHANISMS:
+    if changes is not None:
+        changes.writerow(("mechanism", "species", "before_mol_day", "after_mol_day", "change_mol_day",
+                          "change_percent", "changed_cell_hours", "max_abs_change_mol_s_cell"))
+    for mech in mechanisms:
         species, coeff = mechanism_matrix(mech, compounds, shares)
         expected = np.einsum("sg,gtyx->styx", coeff, group_moles, optimize=True)
         paths = root / mech
@@ -148,11 +175,26 @@ def verify_day(root, baseline, day):
         positive_species = np.any(native > 0, axis=(1, 2, 3)).sum()
         assert positive_species > 0, mech
         reference = "n/a"
-        if baseline is not None and mech in LEGACY:
+        if baseline is not None and (baseline_tables or changes is not None or mech in LEGACY):
             old = baseline / mech
-            identical_fields(native, read_fields(old / "NETCDF" / ordinary, species, day), f"{mech} old NetCDF")
-            identical_fields(io, read_fields(old / "IOAPI" / io_file, species, day, ioapi=True), f"{mech} old I/O API")
-            reference = "yes"
+            previous = read_fields(old / "NETCDF" / ordinary, species, day)
+            old_io = read_fields(old / "IOAPI" / io_file, species, day, ioapi=True)
+            identical_fields(previous, old_io, f"{mech} reference output formats")
+            if baseline_tables:
+                # Archived drivers indexed the tables numerically, even where a label disagreed.
+                old_species, old_coeff = mechanism_matrix(mech, old_compounds, old_shares, baseline_tables,
+                                                          check_names=False)
+                assert old_species == species, f"{mech} reference output species differ"
+                check_reference_grid_and_groups(old, first, group_name, groups, day, flux)
+                old_expected = np.einsum("sg,gtyx->styx", old_coeff, group_moles, optimize=True)
+                np.testing.assert_allclose(previous, old_expected, rtol=5e-6, atol=0, err_msg=f"{mech} reference")
+                unchanged = np.all(old_coeff == coeff, axis=1)
+                identical_fields(native[unchanged], previous[unchanged], f"{mech} unaffected species")
+            else:
+                identical_fields(native, previous, f"{mech} baseline")
+            reference = "yes" if np.array_equal(native.view("u4"), previous.view("u4")) else "no"
+            if changes is not None:
+                write_species_changes(mech, species, native, previous, changes)
         delta = np.abs(native - expected)
         nonzero = expected != 0
         relative = (delta[nonzero] / np.abs(expected[nonzero])).max()
@@ -164,6 +206,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("date", type=date.fromisoformat)
-    parser.add_argument("--baseline", type=Path, help="reference output directory for the original seven")
+    parser.add_argument("--mechanisms", nargs="+", choices=MECHANISMS, default=MECHANISMS)
+    parser.add_argument("--baseline", type=Path, help="reference output directory")
+    parser.add_argument("--baseline-tables", type=Path, help="reference conversion tables for the selected mechanisms")
+    parser.add_argument("--changes", type=Path, help="write daily domain totals and changes by species to a TSV file")
     args = parser.parse_args()
-    verify_day(args.root, args.baseline, args.date)
+    if (args.baseline_tables or args.changes) and not args.baseline:
+        parser.error("--baseline-tables and --changes require --baseline")
+    if args.changes:
+        with args.changes.open("w", newline="") as stream:
+            verify_day(args.root, args.baseline, args.date, args.mechanisms, args.baseline_tables,
+                       csv.writer(stream, delimiter="\t", lineterminator="\n"))
+    else:
+        verify_day(args.root, args.baseline, args.date, args.mechanisms, args.baseline_tables)

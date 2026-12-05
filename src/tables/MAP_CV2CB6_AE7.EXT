@@ -549,7 +549,7 @@
      DATA  CONV_FAC_CB6_AE7( 130)                                / 1       /                                             
                                                                 
      DATA  SPMH_NAM_CB6_AE7( 131)     , SPMH_MAP_CB6_AE7( 131)   / 'terpinyl_ACT_a     ', 197           /                
-     DATA  MECH_NAM_CB6_AE7( 131)     , MECH_MAP_CB6_AE7( 131)   / 'TERP      ', 28           /                          
+     DATA  MECH_NAM_CB6_AE7( 131)     , MECH_MAP_CB6_AE7( 131)   / 'TERP      ', 2           /
      DATA  CONV_FAC_CB6_AE7( 131)                                / 1       /                                             
                                                                 
      DATA  SPMH_NAM_CB6_AE7( 132)     , SPMH_MAP_CB6_AE7( 132)   / 'pentane     ', 193           /                       
