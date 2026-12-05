@@ -696,7 +696,7 @@
       DATA  SPMH_NAM_RACM( 96)     , SPMH_MAP_RACM( 96) &
      &    / 'ethene     ', 101           /
       DATA  MECH_NAM_RACM( 96)     , MECH_MAP_RACM( 96) &
-     &    / 'ETE      ', 7           /
+     &    / 'OL2      ', 7           /
       DATA  CONV_FAC_RACM( 96) &
      &    / 1       /
  

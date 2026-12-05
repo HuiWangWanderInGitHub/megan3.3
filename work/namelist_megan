@@ -14,7 +14,7 @@
   ! mcip_grid_file='mcip/GRIDCRO2D.nc',
   ! mcip_temp_var='TEMP2',              ! use TEMP1P5 for a 1.5 m temperature
 
-  mechanism='SAPRC07',                   !'RACM2','CB05',CB6_ae7','CRACMM','SAPRC07',
+  mechanism='SAPRC07',                   ! Case-sensitive options are listed in README.md under Chemical mechanisms.
   
    static_file='prep_mgn_static_WC_ESACCI2020.nc',  ! CTF, EFs, LDF and optional soil fields
   dynamic_file='prep_mgn_dynamic_300mLAI_ESACCI2020.nc', ! LAI and optional soil inputs

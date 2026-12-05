@@ -108,7 +108,7 @@ program main
    !megan namelist variables:
    character(len=19) :: start_date, end_date
 
-   character(len=20) :: mechanism='CB05'     !'CBM6','CB6A7','RACM2','CRACM','SAPRC','NOCON'
+   character(len=20) :: mechanism='CB05'
    character(16)     :: met_format='WRF'
    character(250)    :: met_files=''          ! WRF files or MCIP METCRO2D
    character(250)    :: mcip_met3d_files='', mcip_grid_file='', wrf_static_file=''
@@ -247,8 +247,8 @@ program main
    !--------------------------------------------------------------------
    print '(/" Select chemical mechanism and species.. ")'
    call select_megan_mechanism(mechanism)
-   print '("  - Mecanism: ",A8,/,"  - Species: ", I3)',mechanism, size(megan_names)!,n_spca_spc
-   print '(8(A6))',megan_names
+   print '("  - Mechanism: ",a,/,"  - Species: ",i0)', trim(mechanism), size(megan_names)
+   print '(8(1x,a16))', megan_names
    !---
    print '(/" Read meteo grid parameters, coordinates, and times.. ")'
    if (met_files == '') error stop "Set met_files to the meteorology filename or template"
@@ -891,93 +891,88 @@ contains
    
    
    !CHEM MECHANISM --------------------------------------------------------
-   subroutine select_megan_mechanism(mechanism)
-     implicit none
-     character( 16 )    :: mechanism     ! mechanism name
-   
-     SELECT CASE ( TRIM(MECHANISM) )
-       CASE ('SAPRC07')
-         n_scon_spc = n_saprc07
-         NMGNSPC = n_saprc07_spc
-       CASE ('SAPRC07T')
-         n_scon_spc = n_saprc07t
-         NMGNSPC = n_saprc07t_spc
-       CASE ('CB05')
-         n_scon_spc = n_cb05
-         NMGNSPC = n_cb05_spc
-       CASE ('CB6')
-         n_scon_spc = n_cb6  ! 145
-         NMGNSPC = n_cb6_spc ! 34
-       CASE ('RACM2')
-         n_scon_spc = n_racm2
-         NMGNSPC = n_racm2_spc
-       CASE ('CB6_ae7')
-         n_scon_spc = n_cb6_ae7
-         NMGNSPC = n_cb6_ae7_spc
-       CASE ('CRACMM')
-         n_scon_spc = n_cracmm
-         NMGNSPC = n_cracmm_spc
-       CASE DEFAULT
-         print*,"Mechanism," // TRIM( MECHANISM) // ", is not identified.";stop
-     ENDSELECT
-   
-     allocate(spmh_map(n_scon_spc))
-     allocate(mech_map(n_scon_spc))
-     allocate(conv_fac(n_scon_spc))
-     allocate(mech_spc(NMGNSPC )  )
-     allocate(mech_mwt(NMGNSPC )  )
-     allocate(MEGAN_NAMES(NMGNSPC))
-   
-     SELECT CASE ( TRIM(MECHANISM) )
-       CASE ('CB05')
-         spmh_map(1:n_scon_spc) = spmh_map_cb05(1:n_scon_spc)   !mechanism spc id
-         mech_map(1:n_scon_spc) = mech_map_cb05(1:n_scon_spc)   !megan     spc id
-         conv_fac(1:n_scon_spc) = conv_fac_cb05(1:n_scon_spc)   !conversion factor 
-         mech_spc(1:NMGNSPC)    = mech_spc_cb05(1:NMGNSPC)      !mechanism spc name
-         mech_mwt(1:NMGNSPC)    = mech_mwt_cb05(1:NMGNSPC)      !mechanism spc molecular weight
-       CASE ('CB6')
-         spmh_map(1:n_scon_spc) = spmh_map_cb6(1:n_scon_spc)
-         mech_map(1:n_scon_spc) = mech_map_cb6(1:n_scon_spc)
-         conv_fac(1:n_scon_spc) = conv_fac_cb6(1:n_scon_spc)
-         mech_spc(1:NMGNSPC)    = mech_spc_cb6(1:NMGNSPC)
-         mech_mwt(1:NMGNSPC)    = mech_mwt_cb6(1:NMGNSPC)
-       CASE ('RACM2')
-         spmh_map(1:n_scon_spc) = spmh_map_racm2(1:n_scon_spc)
-         mech_map(1:n_scon_spc) = mech_map_racm2(1:n_scon_spc)
-         conv_fac(1:n_scon_spc) = conv_fac_racm2(1:n_scon_spc)
-         mech_spc(1:NMGNSPC)    = mech_spc_racm2(1:NMGNSPC)
-         mech_mwt(1:NMGNSPC)    = mech_mwt_racm2(1:NMGNSPC)
-       CASE ('SAPRC07')
-         spmh_map(1:n_scon_spc) = spmh_map_saprc07(1:n_scon_spc)
-         mech_map(1:n_scon_spc) = mech_map_saprc07(1:n_scon_spc)
-         conv_fac(1:n_scon_spc) = conv_fac_saprc07(1:n_scon_spc)
-         mech_spc(1:NMGNSPC)    = mech_spc_saprc07(1:NMGNSPC)
-         mech_mwt(1:NMGNSPC)    = mech_mwt_saprc07(1:NMGNSPC)
-       CASE ('SAPRC07T')
-         spmh_map(1:n_scon_spc) = spmh_map_saprc07t(1:n_scon_spc)
-         mech_map(1:n_scon_spc) = mech_map_saprc07t(1:n_scon_spc)
-         conv_fac(1:n_scon_spc) = conv_fac_saprc07t(1:n_scon_spc)
-         mech_spc(1:NMGNSPC)    = mech_spc_saprc07t(1:NMGNSPC)
-         mech_mwt(1:NMGNSPC)    = mech_mwt_saprc07t(1:NMGNSPC)
-       CASE ('CB6_ae7')
-         spmh_map(1:n_scon_spc) = spmh_map_cb6_ae7(1:n_scon_spc)
-         mech_map(1:n_scon_spc) = mech_map_cb6_ae7(1:n_scon_spc)
-         conv_fac(1:n_scon_spc) = conv_fac_cb6_ae7(1:n_scon_spc)
-         mech_spc(1:NMGNSPC)    = mech_spc_cb6_ae7(1:NMGNSPC)
-         mech_mwt(1:NMGNSPC)    = mech_mwt_cb6_ae7(1:NMGNSPC)
-       CASE ('CRACMM')
-         spmh_map(1:n_scon_spc) = spmh_map_cracmm(1:n_scon_spc)
-         mech_map(1:n_scon_spc) = mech_map_cracmm(1:n_scon_spc)
-         conv_fac(1:n_scon_spc) = conv_fac_cracmm(1:n_scon_spc)
-         mech_spc(1:NMGNSPC)    = mech_spc_cracmm(1:NMGNSPC)
-         mech_mwt(1:NMGNSPC)    = mech_mwt_cracmm(1:NMGNSPC)
-       CASE DEFAULT
-         print*,"Mapping for Mechanism,"//TRIM(MECHANISM)//", is unspecified.";stop
-     ENDSELECT
-     MEGAN_NAMES(1:NMGNSPC) = mech_spc(1:NMGNSPC)
-   
+   subroutine select_megan_mechanism(name)
+     character(len=*), intent(in) :: name
+
+     select case (trim(name))
+     case ('CB05')
+       call set_mechanism_tables(spmh_map_cb05, mech_map_cb05, conv_fac_cb05, &
+                                 mech_spc_cb05, mech_mwt_cb05)
+     case ('CB6')
+       call set_mechanism_tables(spmh_map_cb6, mech_map_cb6, conv_fac_cb6, &
+                                 mech_spc_cb6, mech_mwt_cb6)
+     case ('CB6_ae7')
+       call set_mechanism_tables(spmh_map_cb6_ae7, mech_map_cb6_ae7, conv_fac_cb6_ae7, &
+                                 mech_spc_cb6_ae7, mech_mwt_cb6_ae7)
+     case ('CB6r3ae7')
+       call set_mechanism_tables(spmh_map_cb6r3ae7, mech_map_cb6r3ae7, conv_fac_cb6r3ae7, &
+                                 mech_spc_cb6r3ae7, mech_mwt_cb6r3ae7)
+     case ('CB6X')
+       call set_mechanism_tables(spmh_map_cb6x, mech_map_cb6x, conv_fac_cb6x, &
+                                 mech_spc_cb6x, mech_mwt_cb6x)
+     case ('CB7')
+       call set_mechanism_tables(spmh_map_cb7, mech_map_cb7, conv_fac_cb7, &
+                                 mech_spc_cb7, mech_mwt_cb7)
+     case ('CBMZ')
+       call set_mechanism_tables(spmh_map_cbmz, mech_map_cbmz, conv_fac_cbmz, &
+                                 mech_spc_cbmz, mech_mwt_cbmz)
+     case ('SAPRC07')
+       call set_mechanism_tables(spmh_map_saprc07, mech_map_saprc07, conv_fac_saprc07, &
+                                 mech_spc_saprc07, mech_mwt_saprc07)
+     case ('SAPRC07T')
+       call set_mechanism_tables(spmh_map_saprc07t, mech_map_saprc07t, conv_fac_saprc07t, &
+                                 mech_spc_saprc07t, mech_mwt_saprc07t)
+     case ('SAPRC99')
+       call set_mechanism_tables(spmh_map_saprc99, mech_map_saprc99, conv_fac_saprc99, &
+                                 mech_spc_saprc99, mech_mwt_saprc99)
+     case ('SAPRC99Q')
+       call set_mechanism_tables(spmh_map_saprc99_q, mech_map_saprc99_q, conv_fac_saprc99_q, &
+                                 mech_spc_saprc99_q, mech_mwt_saprc99_q)
+     case ('SAPRC99X')
+       call set_mechanism_tables(spmh_map_saprc99_x, mech_map_saprc99_x, conv_fac_saprc99_x, &
+                                 mech_spc_saprc99_x, mech_mwt_saprc99_x)
+     case ('SAPRCII')
+       call set_mechanism_tables(spmh_map_saprcii, mech_map_saprcii, conv_fac_saprcii, &
+                                 mech_spc_saprcii, mech_mwt_saprcii)
+     case ('RACM')
+       call set_mechanism_tables(spmh_map_racm, mech_map_racm, conv_fac_racm, &
+                                 mech_spc_racm, mech_mwt_racm)
+     case ('RACM2')
+       call set_mechanism_tables(spmh_map_racm2, mech_map_racm2, conv_fac_racm2, &
+                                 mech_spc_racm2, mech_mwt_racm2)
+     case ('RADM2')
+       call set_mechanism_tables(spmh_map_radm2, mech_map_radm2, conv_fac_radm2, &
+                                 mech_spc_radm2, mech_mwt_radm2)
+     case ('CRACMM')
+       call set_mechanism_tables(spmh_map_cracmm, mech_map_cracmm, conv_fac_cracmm, &
+                                 mech_spc_cracmm, mech_mwt_cracmm)
+     case ('CRIv2')
+       call set_mechanism_tables(spmh_map_criv2, mech_map_criv2, conv_fac_criv2, &
+                                 mech_spc_criv2, mech_mwt_criv2)
+     case ('SOAX')
+       call set_mechanism_tables(spmh_map_soax, mech_map_soax, conv_fac_soax, &
+                                 mech_spc_soax, mech_mwt_soax)
+     case default
+       write(*,'(2a)') 'Unknown chemical mechanism: ', trim(name)
+       error stop 'Invalid mechanism in &megan_nl'
+     end select
    end subroutine select_megan_mechanism
-   
+
+   subroutine set_mechanism_tables(source_ids, target_ids, factors, names, weights)
+     integer, intent(in) :: source_ids(:), target_ids(:)
+     real, intent(in) :: factors(:), weights(:)
+     character(len=*), intent(in) :: names(:)
+
+     n_scon_spc = size(source_ids)
+     nmgnspc = size(names)
+     spmh_map = source_ids
+     mech_map = target_ids
+     conv_fac = factors
+     mech_spc = names
+     mech_mwt = weights
+     megan_names = mech_spc
+   end subroutine set_mechanism_tables
+
    subroutine mgn2mech(ncols,nrows,ntimes,efmaps,non_dim_emis,emis,area)
        implicit none
        integer, intent(in) :: ncols,nrows,ntimes

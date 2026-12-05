@@ -111,6 +111,7 @@ area_mapper_grw.o: constants_module.o misc_definitions_module.o bio_types.o
 prep_megan.o: area_mapper_grw.o mcip_input.o
 megan_time.o: datetime_module.o
 megan_driver.o: ioapi_output.o prep_megan.o megan_voc.o megan_time.o mcip_input.o
+megan_driver.o: $(wildcard INCLDIR/SPC_*.EXT INCLDIR/MAP_CV2*.EXT)
 
 #============================================================
 # Utility targets

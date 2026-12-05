@@ -255,294 +255,294 @@
       DATA  SPMH_NAM_SOAX( 33)     , SPMH_MAP_SOAX( 33) &
      &    / 'caryophyllene_b     ', 51           /
       DATA  MECH_NAM_SOAX( 33)     , MECH_MAP_SOAX( 33) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 33) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 34)     , SPMH_MAP_SOAX( 34) &
      &    / 'caryophyllene_c_i     ', 52           /
       DATA  MECH_NAM_SOAX( 34)     , MECH_MAP_SOAX( 34) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 34) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 35)     , SPMH_MAP_SOAX( 35) &
      &    / 'cadinene_d     ', 48           /
       DATA  MECH_NAM_SOAX( 35)     , MECH_MAP_SOAX( 35) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 35) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 36)     , SPMH_MAP_SOAX( 36) &
      &    / 'selinene_d     ', 67           /
       DATA  MECH_NAM_SOAX( 36)     , MECH_MAP_SOAX( 36) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 36) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 37)     , SPMH_MAP_SOAX( 37) &
      &    / 'bisabolene_b     ', 47           /
       DATA  MECH_NAM_SOAX( 37)     , MECH_MAP_SOAX( 37) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 37) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 38)     , SPMH_MAP_SOAX( 38) &
      &    / 'farnescene_a     ', 54           /
       DATA  MECH_NAM_SOAX( 38)     , MECH_MAP_SOAX( 38) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 38) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 39)     , SPMH_MAP_SOAX( 39) &
      &    / 'patchoulene_b     ', 65           /
       DATA  MECH_NAM_SOAX( 39)     , MECH_MAP_SOAX( 39) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 39) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 40)     , SPMH_MAP_SOAX( 40) &
      &    / 'elemene_b     ', 53           /
       DATA  MECH_NAM_SOAX( 40)     , MECH_MAP_SOAX( 40) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 40) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 41)     , SPMH_MAP_SOAX( 41) &
      &    / 'nerolidol_c     ', 63           /
       DATA  MECH_NAM_SOAX( 41)     , MECH_MAP_SOAX( 41) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 41) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 42)     , SPMH_MAP_SOAX( 42) &
      &    / 'humulene_a     ', 59           /
       DATA  MECH_NAM_SOAX( 42)     , MECH_MAP_SOAX( 42) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 42) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 43)     , SPMH_MAP_SOAX( 43) &
      &    / 'muurolene_a     ', 61           /
       DATA  MECH_NAM_SOAX( 43)     , MECH_MAP_SOAX( 43) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 43) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 44)     , SPMH_MAP_SOAX( 44) &
      &    / 'bergamotene_a     ', 44           /
       DATA  MECH_NAM_SOAX( 44)     , MECH_MAP_SOAX( 44) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 44) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 45)     , SPMH_MAP_SOAX( 45) &
      &    / 'germacrene_B     ', 57           /
       DATA  MECH_NAM_SOAX( 45)     , MECH_MAP_SOAX( 45) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 45) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 46)     , SPMH_MAP_SOAX( 46) &
      &    / 'selinene_b     ', 66           /
       DATA  MECH_NAM_SOAX( 46)     , MECH_MAP_SOAX( 46) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 46) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 47)     , SPMH_MAP_SOAX( 47) &
      &    / 'calarene     ', 50           /
       DATA  MECH_NAM_SOAX( 47)     , MECH_MAP_SOAX( 47) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 47) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 48)     , SPMH_MAP_SOAX( 48) &
      &    / 'farnescene_b     ', 55           /
       DATA  MECH_NAM_SOAX( 48)     , MECH_MAP_SOAX( 48) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 48) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 49)     , SPMH_MAP_SOAX( 49) &
      &    / 'acoradiene     ', 43           /
       DATA  MECH_NAM_SOAX( 49)     , MECH_MAP_SOAX( 49) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 49) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 50)     , SPMH_MAP_SOAX( 50) &
      &    / 'humulene_g     ', 60           /
       DATA  MECH_NAM_SOAX( 50)     , MECH_MAP_SOAX( 50) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 50) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 51)     , SPMH_MAP_SOAX( 51) &
      &    / 'muurolene_g     ', 62           /
       DATA  MECH_NAM_SOAX( 51)     , MECH_MAP_SOAX( 51) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 51) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 52)     , SPMH_MAP_SOAX( 52) &
      &    / 'germacrene_D     ', 58           /
       DATA  MECH_NAM_SOAX( 52)     , MECH_MAP_SOAX( 52) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 52) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 53)     , SPMH_MAP_SOAX( 53) &
      &    / 'cadinene_g     ', 49           /
       DATA  MECH_NAM_SOAX( 53)     , MECH_MAP_SOAX( 53) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 53) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 54)     , SPMH_MAP_SOAX( 54) &
      &    / 'nerolidol_t     ', 64           /
       DATA  MECH_NAM_SOAX( 54)     , MECH_MAP_SOAX( 54) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 54) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 55)     , SPMH_MAP_SOAX( 55) &
      &    / 'bergamotene_b     ', 45           /
       DATA  MECH_NAM_SOAX( 55)     , MECH_MAP_SOAX( 55) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 55) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 56)     , SPMH_MAP_SOAX( 56) &
      &    / 'bisabolene_a     ', 46           /
       DATA  MECH_NAM_SOAX( 56)     , MECH_MAP_SOAX( 56) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 56) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 57)     , SPMH_MAP_SOAX( 57) &
      &    / 'homosalate     ', 78           /
       DATA  MECH_NAM_SOAX( 57)     , MECH_MAP_SOAX( 57) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 57) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 58)     , SPMH_MAP_SOAX( 58) &
      &    / '2ethyl_hexyl_salate     ', 68           /
       DATA  MECH_NAM_SOAX( 58)     , MECH_MAP_SOAX( 58) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 58) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 59)     , SPMH_MAP_SOAX( 59) &
      &    / 'cedrene_a     ', 72           /
       DATA  MECH_NAM_SOAX( 59)     , MECH_MAP_SOAX( 59) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 59) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 60)     , SPMH_MAP_SOAX( 60) &
      &    / 'thujopsene     ', 83           /
       DATA  MECH_NAM_SOAX( 60)     , MECH_MAP_SOAX( 60) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 60) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 61)     , SPMH_MAP_SOAX( 61) &
      &    / 'longifolene     ', 81           /
       DATA  MECH_NAM_SOAX( 61)     , MECH_MAP_SOAX( 61) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 61) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 62)     , SPMH_MAP_SOAX( 62) &
      &    / 'zingiberene_a     ', 85           /
       DATA  MECH_NAM_SOAX( 62)     , MECH_MAP_SOAX( 62) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 62) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 63)     , SPMH_MAP_SOAX( 63) &
      &    / 'isolongifolene     ', 79           /
       DATA  MECH_NAM_SOAX( 63)     , MECH_MAP_SOAX( 63) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 63) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 64)     , SPMH_MAP_SOAX( 64) &
      &    / 'longicyclene     ', 87           /
       DATA  MECH_NAM_SOAX( 64)     , MECH_MAP_SOAX( 64) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 64) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 65)     , SPMH_MAP_SOAX( 65) &
      &    / 'copaene_a     ', 74           /
       DATA  MECH_NAM_SOAX( 65)     , MECH_MAP_SOAX( 65) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 65) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 66)     , SPMH_MAP_SOAX( 66) &
      &    / 'bourbonene_b     ', 70           /
       DATA  MECH_NAM_SOAX( 66)     , MECH_MAP_SOAX( 66) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 66) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 67)     , SPMH_MAP_SOAX( 67) &
      &    / 'longipinene     ', 82           /
       DATA  MECH_NAM_SOAX( 67)     , MECH_MAP_SOAX( 67) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 67) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 68)     , SPMH_MAP_SOAX( 68) &
      &    / 'cubebene_b     ', 76           /
       DATA  MECH_NAM_SOAX( 68)     , MECH_MAP_SOAX( 68) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 68) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 69)     , SPMH_MAP_SOAX( 69) &
      &    / 'ylangene_a     ', 84           /
       DATA  MECH_NAM_SOAX( 69)     , MECH_MAP_SOAX( 69) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 69) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 70)     , SPMH_MAP_SOAX( 70) &
      &    / 'cubebene_a     ', 75           /
       DATA  MECH_NAM_SOAX( 70)     , MECH_MAP_SOAX( 70) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 70) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 71)     , SPMH_MAP_SOAX( 71) &
      &    / 'copaene_b     ', 86           /
       DATA  MECH_NAM_SOAX( 71)     , MECH_MAP_SOAX( 71) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 71) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 72)     , SPMH_MAP_SOAX( 72) &
      &    / 'kaur_16_ene     ', 80           /
       DATA  MECH_NAM_SOAX( 72)     , MECH_MAP_SOAX( 72) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 72) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 73)     , SPMH_MAP_SOAX( 73) &
      &    / 'gurjunene_b     ', 77           /
       DATA  MECH_NAM_SOAX( 73)     , MECH_MAP_SOAX( 73) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 73) &
      &    / 1       /
  
       DATA  SPMH_NAM_SOAX( 74)     , SPMH_MAP_SOAX( 74) &
      &    / 'aromadendrene     ', 69           /
       DATA  MECH_NAM_SOAX( 74)     , MECH_MAP_SOAX( 74) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 74) &
      &    / 1       /
  
@@ -675,7 +675,7 @@
       DATA  SPMH_NAM_SOAX( 93)     , SPMH_MAP_SOAX( 93) &
      &    / 'benzyl_benzoate     ', 129           /
       DATA  MECH_NAM_SOAX( 93)     , MECH_MAP_SOAX( 93) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 93) &
      &    / 1       /
  
@@ -766,7 +766,7 @@
       DATA  SPMH_NAM_SOAX( 106)     , SPMH_MAP_SOAX( 106) &
      &    / '8_heptadecene     ', 124           /
       DATA  MECH_NAM_SOAX( 106)     , MECH_MAP_SOAX( 106) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 106) &
      &    / 1       /
  
@@ -794,7 +794,7 @@
       DATA  SPMH_NAM_SOAX( 110)     , SPMH_MAP_SOAX( 110) &
      &    / '3met_3DCTT     ', 165           /
       DATA  MECH_NAM_SOAX( 110)     , MECH_MAP_SOAX( 110) &
-     &    / 'SQT      ', 5           /
+     &    / 'SQT      ', 4           /
       DATA  CONV_FAC_SOAX( 110) &
      &    / 1       /
  

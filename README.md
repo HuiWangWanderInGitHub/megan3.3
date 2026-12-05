@@ -9,7 +9,7 @@ A Fortran implementation of **MEGAN v3.3** for calculating gridded biogenic VOC 
 - PREP-MEGAN preprocessing for growth-form and canopy-type cover, leaf area index (LAI), ecotypes, and emission factors
 - Canopy light- and temperature-response calculations
 - Optional flower and litter emission adjustments
-- Mapping of MEGAN emission groups to chemical mechanisms
+- Mapping of MEGAN emission groups to 19 namelist-selectable chemical mechanisms
 - NetCDF or CMAQ/IOAPI output
 
 > **Soil VOC and soil NOx emissions are under development.**  
@@ -17,13 +17,19 @@ A Fortran implementation of **MEGAN v3.3** for calculating gridded biogenic VOC 
 
 ## Chemical mechanisms
 
-The driver accepts seven case-sensitive values for `mechanism` in `&megan_nl`. The default is `CB05`. The source also includes species definitions and conversion tables for 12 additional mechanisms. Using one of those for output requires adding it to the driver selector. [Driver selector](src/megan_driver.f90#L894-L979) · [Species and mapping tables](src/INCLDIR)
+Set `mechanism` in `&megan_nl`, for example `mechanism = 'CB7'`. Names are case-sensitive. Omitting the setting selects `CB05`. Both `NETCDF` and `IOAPI` write the species defined for the selected mechanism in mol s⁻¹ per grid cell. The optional `MEGAN_Group` diagnostic contains the same 19 emission groups for every mechanism in nmol m⁻² s⁻¹. [Species and conversion tables](src/INCLDIR)
 
-| Family | Accepted `mechanism` values | Additional mapping tables |
-|---|---|---|
-| Carbon Bond | `CB05`, `CB6`, `CB6_ae7` | `CB6X`, `CB6r3ae7`, `CB7`, `CBMZ` |
-| SAPRC | `SAPRC07`, `SAPRC07T` | `SAPRC99`, `SAPRC99Q`, `SAPRC99X`, `SAPRCII` |
-| Other mechanisms | `RACM2`, `CRACMM` | `RACM`, `RADM2`, `CRIv2`, `SOAX` |
+| Family | Namelist values and number of output species |
+|---|---|
+| Carbon Bond | `CB05` (29), `CB6` (34), `CB6_ae7` (37), `CB6r3ae7` (35), `CB6X` (34), `CB7` (35), `CBMZ` (37) |
+| SAPRC | `SAPRC07` (44), `SAPRC07T` (56), `SAPRC99` (28), `SAPRC99Q` (27), `SAPRC99X` (27), `SAPRCII` (31) |
+| RACM, RADM and CRACMM | `RACM` (23), `RACM2` (38), `RADM2` (21), `CRACMM` (45) |
+| Common Representative Intermediates | `CRIv2` (28) |
+| CAMx SOA precursors | `SOAX` (5) |
+
+`SOAX` maps sesquiterpenes to `SQT`. In `SAPRC99Q` and `SAPRC99X`, pentanal maps to `RCHO` and heptanone to `OLE2`. These assignments follow the target names in the bundled conversion tables.
+
+The driver uses the numeric compound and target IDs in each table. A few text labels in the original `CB6_ae7` and `SAPRC07T` tables disagree with those IDs. The common MEGAN speciation table also supplies no emission fraction for delta-selinene (`selinene_d`, ID 67). These are properties of the existing speciation data. [CB6_ae7 mapping](src/INCLDIR/MAP_CV2CB6_AE7.EXT) · [SAPRC07T mapping](src/INCLDIR/MAP_CV2SAPRC07T.EXT) · [Common speciation table](src/INCLDIR/SPC_NOCONVER.EXT)
 
 ## Workflow
 
@@ -48,7 +54,7 @@ If either PREP file is missing, or `prep_megan_flag = .true.`, the first run cre
 
 ## Build and run
 
-Build from source to enable MCIP input. The executable bundled in `exe/` predates this feature. The Makefile defaults to Intel `ifx` and requires compatible NetCDF-C, NetCDF-Fortran, HDF5, and CMAQ I/O API libraries. Check `NETCDF` and `IOAPI_DIR` in `src/Makefile` against your environment. Edit the namelist for your inputs, then build and run from the repository root.
+Build from source to use MCIP input and all 19 chemical mechanisms. The executable bundled in `exe/` predates these features. The Makefile defaults to Intel `ifx` and requires compatible NetCDF-C, NetCDF-Fortran, HDF5, and CMAQ I/O API libraries. Check `NETCDF` and `IOAPI_DIR` in `src/Makefile` against your environment. Edit the namelist for your inputs, then build and run from the repository root.
 
 ```sh
 make -C src
@@ -258,6 +264,16 @@ ioapi_gridname = 'M_04_08CA'
 ```
 
 IOAPI files are written directly by the Fortran program; an external shell script is not required to define the grid during execution.
+
+## Test the chemical mechanisms
+
+All 19 mechanisms ran on NCAR Casper for June 10, 2021 UTC, on the southern California RECAP grid (32 × 18 cells at 4 km), using MCIP and the preceding 240 hours of meteorology. Every hourly species field agreed bit for bit between NetCDF and I/O API. Recomputing emissions from the group diagnostic, grid-cell area and speciation tables gave a maximum relative difference of 2.06 × 10⁻⁶. For the original seven mechanisms, the species fields in both formats were bit-for-bit identical to outputs from the previous driver.
+
+To repeat the numerical checks on a case, run each mechanism with the same inputs and `write_megan_group = .true.`. Place each day's files under `results/<mechanism>/NETCDF/` and `results/<mechanism>/IOAPI/`. With NumPy and netCDF4 installed, run the checker from the repository root. Add `--baseline previous-results` to compare the original seven mechanisms against a previous executable using the same directory layout. [Validation script](tests/check_chemical_mechanisms.py)
+
+```sh
+python tests/check_chemical_mechanisms.py results 2021-06-10
+```
 
 ## Test the meteorological inputs
 

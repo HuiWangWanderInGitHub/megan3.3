@@ -759,7 +759,7 @@
       DATA  SPMH_NAM_SAPRC99_X( 105)     , SPMH_MAP_SAPRC99_X( 105) &
      &    / 'pentanal     ', 111           /
       DATA  MECH_NAM_SAPRC99_X( 105)     , MECH_MAP_SAPRC99_X( 105) &
-     &    / 'RCHO      ', 27           /
+     &    / 'RCHO      ', 20           /
       DATA  CONV_FAC_SAPRC99_X( 105) &
      &    / 1       /
  
@@ -1284,7 +1284,7 @@
       DATA  SPMH_NAM_SAPRC99_X( 180)     , SPMH_MAP_SAPRC99_X( 180) &
      &    / 'heptanone     ', 180           /
       DATA  MECH_NAM_SAPRC99_X( 180)     , MECH_MAP_SAPRC99_X( 180) &
-     &    / 'OLE2      ', 26           /
+     &    / 'OLE2      ', 3           /
       DATA  CONV_FAC_SAPRC99_X( 180) &
      &    / 1       /
  
