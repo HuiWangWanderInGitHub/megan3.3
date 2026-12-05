@@ -6,18 +6,24 @@ A Fortran implementation of **MEGAN v3.3** for calculating gridded biogenic VOC 
 
 - Hourly vegetation VOC emission calculations
 - WRF and I/O API-format MCIP meteorological forcing
-- PREP-MEGAN preprocessing for vegetation, LAI, ecotype, and emission factors
+- PREP-MEGAN preprocessing for growth-form and canopy-type cover, leaf area index (LAI), ecotypes, and emission factors
 - Canopy light- and temperature-response calculations
 - Optional flower and litter emission adjustments
 - Mapping of MEGAN emission groups to chemical mechanisms
 - NetCDF or CMAQ/IOAPI output
 
-Supported chemical mechanisms:
-
-`CB05`, `CB6`, `CB6_ae7`, `RACM2`, `SAPRC07`, `SAPRC07T`, and `CRACMM`.
-
 > **Soil VOC and soil NOx emissions are under development.**  
 > Use `run_bdsnp = .false.` for the current standard vegetation-VOC calculation. Setting `run_bdsnp = .true.` activates the soil-data interface, but soil emissions are not yet added to the model output.
+
+## Chemical mechanisms
+
+The driver accepts seven case-sensitive values for `mechanism` in `&megan_nl`. The default is `CB05`. The source also includes species definitions and conversion tables for 12 additional mechanisms. Using one of those for output requires adding it to the driver selector. [Driver selector](src/megan_driver.f90#L894-L979) · [Species and mapping tables](src/INCLDIR)
+
+| Family | Accepted `mechanism` values | Additional mapping tables |
+|---|---|---|
+| Carbon Bond | `CB05`, `CB6`, `CB6_ae7` | `CB6X`, `CB6r3ae7`, `CB7`, `CBMZ` |
+| SAPRC | `SAPRC07`, `SAPRC07T` | `SAPRC99`, `SAPRC99Q`, `SAPRC99X`, `SAPRCII` |
+| Other mechanisms | `RACM2`, `CRACMM` | `RACM`, `RADM2`, `CRIv2`, `SOAX` |
 
 ## Workflow
 
@@ -76,7 +82,7 @@ Main runtime options:
 | `mcip_grid_file` | MCIP GRIDCRO2D file containing the cross-point coordinates |
 | `mcip_met3d_files` | MCIP METCRO3D file or filename template |
 | `mcip_temp_var` | Near-surface temperature variable in METCRO2D, default `TEMP2` |
-| `mechanism` | Chemical mechanism used for species mapping |
+| `mechanism` | Selects the output species mapping. See [Chemical mechanisms](#chemical-mechanisms). |
 | `static_file` | PREP-MEGAN static file |
 | `dynamic_file` | PREP-MEGAN dynamic file |
 | `prep_megan_flag` | Force PREP-MEGAN preprocessing when `.true.` |
@@ -147,13 +153,30 @@ Vegetation and LAI inputs:
 | `nlai` | Number of annual LAI records. Determines the calendar and the leaf-age interval. Must match the LAI dimension in the PREP dynamic file. |
 | `lai_scale_factor` | Scale factor applied to LAI |
 | `eco_glb` | Ecotype dataset |
-| `ctf_glb` | Annual ESA CCI NetCDF file with six canopy covers, e.g. `ESACCI_GF_1km_2020.nc` |
+| `ctf_glb` | NetCDF file containing percent cover by vegetation growth form and canopy type. See [field definitions](#growth-form-and-canopy-type-cover). |
 | `lai_glb` | User-prepared LAI dataset |
 | `GtEcoEF` | Emission-factor lookup table |
 
-Set `ctf_glb` to the canopy file for the desired year and remove `grf_glb` from older namelists. Each field contains unpacked percentages of the whole grid cell on `(lat, lon)`. PREP accepts either latitude order and gives declared missing pixels zero cover in the area-weighted sum. Partly vegetated cells retain their uncovered area.
+#### Growth-form and canopy-type cover
 
-PREP opens the canopy file once and reads each field over the source window covered by the model grid. The static file stores six fractions in MEGAN order, `NEEDTR`, `TROPBE`, `BROADTR`, `SHRUB`, `GRASS`, and `CROP`. Layer 7 stores total tree cover, the sum of layers 1–3. PREP weights ecotypes by their projected overlap area. Growth-form shares on vegetated ground weight the emission factors. For each of the four monoterpene groups the mixed light-dependent fraction is Σ(share × EF × LDF) / Σ(share × EF) at each aggregation level, with zero assigned when the group EF is zero. Bare cells have zero integrated factors. The `CTF` variable records the canopy input path in its `source_file` attribute.
+Set `ctf_glb` to one canopy cover file for the simulation. Any land-cover product can supply this input once its classes are mapped to the six NetCDF variables below. The example namelist uses an ESA CCI-derived file. When updating an older namelist, remove `grf_glb`.
+
+| Static `CTF` layer | Input variable | Canopy type |
+|---|---|---|
+| 1 | `NEEDTR` | Needleleaf trees |
+| 2 | `TROPBE` | Tropical forest trees |
+| 3 | `BROADTR` | Temperate broadleaf trees |
+| 4 | `SHRUB` | Shrubs |
+| 5 | `GRASS` | Grasses and other non-crop herbaceous vegetation |
+| 6 | `CROP` | Crops |
+
+Each variable has dimensions `(lat, lon)` and stores unpacked values from 0 to 100 as a percentage of the whole source grid cell. Each field's `units` attribute must be `%`, `percent`, or `percentage`. Supply one-dimensional coordinates with increasing longitude and either increasing or decreasing latitude. Assign each tree area to one of the three tree classes. In partly vegetated cells the six covers can sum to less than 100%.
+
+PREP opens the file once and reads the portion of each field that overlaps the model domain. It area-weights the cover onto the model grid and converts percentages to fractions. Pixels flagged with `_FillValue` or `missing_value` contribute zero cover. PREP computes static `CTF` layer 7 as total tree cover (`NEEDTR + TROPBE + BROADTR`) and records the input path in the `CTF` attribute `source_file`.
+
+When switching canopy files, select new `static_file` and `dynamic_file` output names and run PREP once. PREP writes both files. Set `prep_megan_flag=.false.` for the subsequent emissions run.
+
+#### LAI records
 
 For `nlai='36'` each calendar month has three records covering days 1–10, 11–20 and 21 through month end. June 10 uses record 16 and June 20 uses record 17. The final February period has eight or nine days. The leaf-age calculation uses the selected period's length. The driver wraps the previous LAI record across January 1.
 
@@ -167,16 +190,19 @@ For `nlai='36'` each calendar month has three records covering days 1–10, 11�
 
 The source LAI variables are named `lai01`, `lai02`, …, `lai100`, etc. PREP applies `lai_scale_factor` once.
 
-The example namelist uses the updated four-growth-form lookup in `db/GtEFbyEcotype_growthform_250925.csv`. For another release, rebuild its lookup from its own species and composition files. The builder collapses numerical duplicates for the same species ID and reports conflicting records. Run this example from `db/` with an existing output directory.
+#### Growth-form emission factors
+
+PREP weights ecotypes by their projected overlap area. Growth-form shares on vegetated ground weight the emission factors. For each of the four monoterpene groups the mixed light-dependent fraction is Σ(share × EF × LDF) / Σ(share × EF) at each aggregation level, with zero assigned when the group EF is zero. Bare cells have zero integrated factors.
+
+The example namelist uses the bundled four-growth-form lookup in `db/GtEFbyEcotype_growthform_250925.csv`. To rebuild it, run the following command from `db/` with an existing output directory. For another release, pass its species CSV with `--species` and its composition directory with `--composition-dir`. The builder collapses numerical duplicates for the same species ID and reports conflicting records.
 
 ```sh
-python calc_GtEFbyET_new.py --species EF_input_250205/EFv250523.csv \
-  --composition-dir EF_input_250205 --output /path/to/run/GtEFbyEcotype_growthform_250523_corrected.csv
+python calc_GtEFbyET_new.py --output /path/to/run/GtEFbyEcotype_growthform.csv
 ```
 
 Set `GtEcoEF` to the new table and regenerate the PREP static file to use the revised ecotype and LDF weights. Previously prepared static files contain the weights used when they were created.
 
-When switching canopy files, select new `static_file` and `dynamic_file` output names and run PREP once. PREP writes both files. Set `prep_megan_flag=.false.` for the subsequent emissions run. LAI comes from `lai_glb`.
+#### Soil development inputs
 
 The following datasets are used only when `run_bdsnp = .true.` and are reserved for future soil VOC and soil NOx development:
 
